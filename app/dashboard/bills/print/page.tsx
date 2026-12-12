@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Skeleton, Stack } from "@chakra-ui/react";
 import Decimal from "decimal.js";
 import { getBillsDetailByIds } from "@/lib/bill-form-data";
+import { getOrCreateBusinessProfile } from "@/lib/business-profile";
 import { requireSession } from "@/lib/session";
 import { BillsBatchPrintView } from "@/components/bills-batch-print-view";
 
@@ -10,9 +11,10 @@ async function BillsPrintContent({
 }: {
   searchParamsPromise: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [, rawParams] = await Promise.all([
+  const [, rawParams, businessProfile] = await Promise.all([
     requireSession(),
     searchParamsPromise,
+    getOrCreateBusinessProfile(),
   ]);
 
   const billDetails = await getBillsDetailByIds(rawParams.ids ?? "");
@@ -22,8 +24,8 @@ async function BillsPrintContent({
 
   return (
     <BillsBatchPrintView
-      billIds={billDetails.map((b) => b.id)}
-      billNumbers={billDetails.map((b) => b.billNumber)}
+      bills={billDetails}
+      businessProfile={businessProfile}
       totalAmount={totalAmount}
     />
   );

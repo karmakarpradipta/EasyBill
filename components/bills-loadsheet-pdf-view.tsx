@@ -1,37 +1,38 @@
 "use client";
 
+import { useCallback } from "react";
+import type { LoadsheetData } from "@/lib/loadsheet-data";
 import { formatMessage } from "@/lib/i18n";
 import { formatInr } from "@/lib/money";
+import { generateLoadsheetPdfBlob } from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
 import { PdfPreviewShell } from "@/components/pdf-preview-shell";
 
-export function BillsLoadsheetPdfView({
-  billIds,
-  billNumbers,
-  activeBillsCount,
-  uniqueItemsCount,
-  totalBillAmount,
-}: {
-  billIds: string[];
-  billNumbers: string[];
-  activeBillsCount: number;
-  uniqueItemsCount: number;
-  totalBillAmount: string;
-}) {
+export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
   const { t } = useLanguage();
 
-  const idsParam = billIds.join(",");
-  const inlinePdfUrl = `/api/loadsheet/pdf?ids=${encodeURIComponent(idsParam)}`;
-  const downloadPdfUrl = `${inlinePdfUrl}&download=1`;
+  const filename =
+    data.selectedBillIds.length > 0
+      ? `loadsheet-${data.activeBillsCount}-bills.pdf`
+      : data.selectedDates.length === 1
+        ? `loadsheet-${data.selectedDates[0]}.pdf`
+        : data.selectedDates.length > 1
+          ? `loadsheet-${data.selectedDates[0]}-to-${data.selectedDates[data.selectedDates.length - 1]}.pdf`
+          : "loadsheet.pdf";
+
+  const generatePdf = useCallback(
+    () => generateLoadsheetPdfBlob(data),
+    [data],
+  );
 
   const subtitle =
-    billNumbers.length > 0
+    data.selectedBillNumbers.length > 0
       ? formatMessage(t.loadsheet.selectedBillsSummary, {
-          count: activeBillsCount,
+          count: data.activeBillsCount,
           bills:
-            billNumbers.length <= 6
-              ? billNumbers.join(", ")
-              : `${billNumbers.slice(0, 6).join(", ")} +${billNumbers.length - 6}`,
+            data.selectedBillNumbers.length <= 6
+              ? data.selectedBillNumbers.join(", ")
+              : `${data.selectedBillNumbers.slice(0, 6).join(", ")} +${data.selectedBillNumbers.length - 6}`,
         })
       : undefined;
 
@@ -39,15 +40,15 @@ export function BillsLoadsheetPdfView({
     <PdfPreviewShell
       title={t.loadsheet.previewPageTitle}
       subtitle={subtitle}
-      hasData={billIds.length > 0}
-      inlinePdfUrl={inlinePdfUrl}
-      downloadPdfUrl={downloadPdfUrl}
+      hasData={data.selectedBillIds.length > 0}
+      filename={filename}
+      generatePdf={generatePdf}
       stats={[
-        { label: t.loadsheet.billsCountLabel, value: activeBillsCount },
-        { label: t.loadsheet.itemsCountLabel, value: uniqueItemsCount },
+        { label: t.loadsheet.billsCountLabel, value: data.activeBillsCount },
+        { label: t.loadsheet.itemsCountLabel, value: data.rows.length },
         {
           label: t.loadsheet.totalAmountLabel,
-          value: formatInr(totalBillAmount),
+          value: formatInr(data.totalBillAmount),
         },
       ]}
       emptyTitle={t.loadsheet.noBillsSelectedTitle}

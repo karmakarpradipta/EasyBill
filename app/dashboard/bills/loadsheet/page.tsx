@@ -19,15 +19,7 @@ async function BillsLoadsheetContent({
     billIds: rawIds ?? "",
   });
 
-  return (
-    <BillsLoadsheetPdfView
-      billIds={data.selectedBillIds}
-      billNumbers={data.selectedBillNumbers}
-      activeBillsCount={data.activeBillsCount}
-      uniqueItemsCount={data.rows.length}
-      totalBillAmount={data.totalBillAmount}
-    />
-  );
+  return <BillsLoadsheetPdfView data={data} />;
 }
 
 export default function BillsLoadsheetPage({

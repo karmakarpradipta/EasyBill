@@ -31,7 +31,11 @@
     "allLoadedCount": "Showing all {count} item(s)",
     "nameBnLabel": "Bengali name (optional)",
     "nameBnPlaceholder": "e.g. বাংলা নাম",
-    "nameBnHelper": "Shown when language is Bengali. Search works in both English and Bengali."
+    "nameBnHelper": "Shown when language is Bengali. Search works in both English and Bengali.",
+    "retry": "Retry",
+    "generatingPdf": "Generating PDF...",
+    "pdfFailedTitle": "Could not generate PDF",
+    "pdfFailedDefault": "Something went wrong while building the PDF. Please try again."
   },
   "nav": {
     "dashboard": "Dashboard",

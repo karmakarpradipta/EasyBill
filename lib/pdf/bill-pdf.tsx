@@ -2,7 +2,6 @@ import {
   Document,
   Image,
   Page,
-  renderToBuffer,
   StyleSheet,
   View,
 } from "@react-pdf/renderer";
@@ -10,7 +9,7 @@ import type { BillDetail } from "@/lib/bill-form-data";
 import type { BusinessProfileData } from "@/lib/business-profile";
 import { formatDate, getLocalizedName, getMessages } from "@/lib/i18n";
 import { formatInr, formatQuantity } from "@/lib/money";
-import { getSafePdfLogoData, registerPdfFonts } from "@/lib/pdf/fonts";
+import { getSafePdfLogoData } from "@/lib/pdf/fonts";
 import { PdfText } from "@/lib/pdf/pdf-text";
 
 const styles = StyleSheet.create({
@@ -513,31 +512,5 @@ export function BillsBatchPdfDocument({
         />
       ))}
     </Document>
-  );
-}
-
-/**
- * Renders a localized A4 invoice PDF buffer using `@react-pdf/renderer`.
- */
-export async function renderBillPdfBuffer(
-  bill: BillDetail,
-  businessProfile: BusinessProfileData,
-): Promise<Buffer> {
-  registerPdfFonts();
-  return renderToBuffer(
-    <BillPdfDocument bill={bill} businessProfile={businessProfile} />,
-  );
-}
-
-/**
- * Renders one combined A4 PDF buffer containing all selected bills (each on its own page).
- */
-export async function renderBillsBatchPdfBuffer(
-  bills: BillDetail[],
-  businessProfile: BusinessProfileData,
-): Promise<Buffer> {
-  registerPdfFonts();
-  return renderToBuffer(
-    <BillsBatchPdfDocument bills={bills} businessProfile={businessProfile} />,
   );
 }

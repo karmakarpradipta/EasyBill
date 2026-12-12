@@ -1,16 +1,18 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import NextLink from "next/link";
 import {
   Alert,
   Box,
   Button,
   Card,
+  Center,
   Heading,
   HStack,
   IconButton,
   SimpleGrid,
+  Spinner,
   Stack,
   Text,
 } from "@chakra-ui/react";
@@ -27,8 +29,8 @@ export function PdfPreviewShell({
   title,
   subtitle,
   hasData,
-  inlinePdfUrl,
-  downloadPdfUrl,
+  filename,
+  generatePdf,
   stats,
   showPrintButton = false,
   emptyTitle,
@@ -39,8 +41,8 @@ export function PdfPreviewShell({
   title: string;
   subtitle?: string;
   hasData: boolean;
-  inlinePdfUrl: string;
-  downloadPdfUrl: string;
+  filename: string;
+  generatePdf: () => Promise<Blob>;
   stats: PdfSummaryStat[];
   showPrintButton?: boolean;
   emptyTitle: string;
@@ -49,6 +51,46 @@ export function PdfPreviewShell({
 }) {
   const { t } = useLanguage();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [pdfState, setPdfState] = useState<{
+    key: number;
+    blobUrl: string | null;
+    error: string | null;
+  }>({ key: -1, blobUrl: null, error: null });
+
+  useEffect(() => {
+    if (!hasData) return;
+
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    void generatePdf()
+      .then((blob) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPdfState({ key: attempt, blobUrl: createdUrl, error: null });
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setPdfState({
+          key: attempt,
+          blobUrl: null,
+          error:
+            error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [attempt, generatePdf, hasData, t.common.pdfFailedDefault]);
+
+  const isGenerating = hasData && pdfState.key !== attempt;
+  const blobUrl = hasData && !isGenerating ? pdfState.blobUrl : null;
+  const pdfError = hasData && !isGenerating ? pdfState.error : null;
 
   function handlePrintIframe() {
     const win = iframeRef.current?.contentWindow;
@@ -92,28 +134,40 @@ export function PdfPreviewShell({
                 type="button"
                 variant="outline"
                 size="md"
+                disabled={!blobUrl}
                 onClick={handlePrintIframe}
               >
                 <Printer size={16} />
                 {t.bills.printButton}
               </Button>
             )}
-            <Button asChild variant="outline" size="md">
-              <a
-                href={inlinePdfUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <ExternalLink size={16} />
-                {t.loadsheet.openPdf}
-              </a>
-            </Button>
-            <Button asChild size="md">
-              <a href={downloadPdfUrl}>
-                <Download size={16} />
-                {t.loadsheet.downloadPdf}
-              </a>
-            </Button>
+            {blobUrl ? (
+              <>
+                <Button asChild variant="outline" size="md">
+                  <a href={blobUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink size={16} />
+                    {t.loadsheet.openPdf}
+                  </a>
+                </Button>
+                <Button asChild size="md">
+                  <a href={blobUrl} download={filename}>
+                    <Download size={16} />
+                    {t.loadsheet.downloadPdf}
+                  </a>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button type="button" variant="outline" size="md" disabled>
+                  <ExternalLink size={16} />
+                  {t.loadsheet.openPdf}
+                </Button>
+                <Button type="button" size="md" loading={isGenerating} disabled>
+                  <Download size={16} />
+                  {t.loadsheet.downloadPdf}
+                </Button>
+              </>
+            )}
           </HStack>
         )}
       </HStack>
@@ -160,13 +214,43 @@ export function PdfPreviewShell({
             h={{ base: "70svh", md: "calc(100svh - 16rem)" }}
             minH="520px"
           >
-            <Box asChild w="full" h="full" border="0" bg="white">
-              <iframe
-                ref={iframeRef}
-                src={inlinePdfUrl}
-                title={title}
-              />
-            </Box>
+            {pdfError ? (
+              <Center h="full" p="6">
+                <Alert.Root status="error" size="md" maxW="md">
+                  <Alert.Indicator />
+                  <Stack gap="2">
+                    <Alert.Title textStyle="sm">
+                      {t.common.pdfFailedTitle}
+                    </Alert.Title>
+                    <Alert.Description textStyle="xs">
+                      {pdfError}
+                    </Alert.Description>
+                    <Box pt="1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        bg="bg.panel"
+                        onClick={() => setAttempt((prev) => prev + 1)}
+                      >
+                        {t.common.retry}
+                      </Button>
+                    </Box>
+                  </Stack>
+                </Alert.Root>
+              </Center>
+            ) : !blobUrl ? (
+              <Center h="full" gap="3">
+                <Spinner size="sm" />
+                <Text textStyle="sm" color="fg.muted">
+                  {t.common.generatingPdf}
+                </Text>
+              </Center>
+            ) : (
+              <Box asChild w="full" h="full" border="0" bg="white">
+                <iframe ref={iframeRef} src={blobUrl} title={title} />
+              </Box>
+            )}
           </Box>
         </>
       )}

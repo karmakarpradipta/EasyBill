@@ -1,10 +1,4 @@
-import {
-  Document,
-  Page,
-  renderToBuffer,
-  StyleSheet,
-  View,
-} from "@react-pdf/renderer";
+import { Document, Page, StyleSheet, View } from "@react-pdf/renderer";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
 import { formatDate, getLocalizedName, getMessages } from "@/lib/i18n";
 import {
@@ -12,7 +6,6 @@ import {
   formatInr,
   formatQuantity,
 } from "@/lib/money";
-import { registerPdfFonts } from "@/lib/pdf/fonts";
 import { PdfText } from "@/lib/pdf/pdf-text";
 
 const styles = StyleSheet.create({
@@ -343,14 +336,4 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
       </Page>
     </Document>
   );
-}
-
-/**
- * Renders a localized A4 delivery loadsheet PDF buffer using `@react-pdf/renderer`.
- */
-export async function renderLoadsheetPdfBuffer(
-  data: LoadsheetData,
-): Promise<Buffer> {
-  registerPdfFonts();
-  return renderToBuffer(<LoadsheetPdfDocument data={data} />);
 }

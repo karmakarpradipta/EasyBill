@@ -38,6 +38,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
+  getBillPdfData,
   permanentDeleteBills,
   restoreBill,
   restoreBills,
@@ -51,6 +52,11 @@ import {
   getLocalizedName,
 } from "@/lib/i18n";
 import { formatInr } from "@/lib/money";
+import {
+  generateBillPdfBlob,
+  getSafePdfFilename,
+  triggerPdfDownload,
+} from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RangeDatePicker } from "@/components/ui/date-picker";
@@ -112,6 +118,40 @@ export function BillsListView({
   const [confirmState, setConfirmState] = useState<ConfirmModalState>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [downloadingBillId, setDownloadingBillId] = useState<string | null>(
+    null,
+  );
+
+  async function handleDownloadBillPdf(billId: string) {
+    if (downloadingBillId) return;
+    setDownloadingBillId(billId);
+    try {
+      const result = await getBillPdfData(billId);
+      if (!result.success) {
+        toaster.create({
+          title: t.common.pdfFailedTitle,
+          description: result.message,
+          type: "error",
+        });
+        return;
+      }
+
+      const blob = await generateBillPdfBlob(
+        result.bill,
+        result.businessProfile,
+      );
+      triggerPdfDownload(blob, getSafePdfFilename(result.bill.billNumber));
+    } catch (error) {
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setDownloadingBillId(null);
+    }
+  }
 
   const [prevInitialBills, setPrevInitialBills] = useState(initialBills);
   const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
@@ -743,7 +783,10 @@ export function BillsListView({
                                   <>
                                     <Menu.Item
                                       value="download"
-                                      asChild
+                                      disabled={downloadingBillId === item.id}
+                                      onClick={() =>
+                                        void handleDownloadBillPdf(item.id)
+                                      }
                                       textStyle="sm"
                                       py="2"
                                       px="3"
@@ -754,12 +797,8 @@ export function BillsListView({
                                         },
                                       }}
                                     >
-                                      <a
-                                        href={`/api/bills/${item.id}/pdf?download=1`}
-                                      >
-                                        <Download size={16} />
-                                        {t.bills.downloadPdf}
-                                      </a>
+                                      <Download size={16} />
+                                      {t.bills.downloadPdf}
                                     </Menu.Item>
 
                                     <Menu.Item

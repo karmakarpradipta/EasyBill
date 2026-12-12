@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -9,18 +9,20 @@ import {
   Alert,
   Box,
   Button,
-  Center,
   Field,
+  FileUpload,
+  Float,
   HStack,
   Image,
   Input,
   RadioGroup,
   SimpleGrid,
   Stack,
-  Text,
   Textarea,
+  useFileUploadContext,
+  type FileUploadFileChangeDetails,
 } from "@chakra-ui/react";
-import { Building2, Trash2, Upload } from "lucide-react";
+import { FileImage, X } from "lucide-react";
 import { updateBusinessProfile } from "@/server/business-profile";
 import type { BusinessProfileData } from "@/lib/business-profile";
 import { formatMessage, LANGUAGE_OPTIONS } from "@/lib/i18n";
@@ -101,6 +103,93 @@ async function resizeLogoToDataUrl(file: File): Promise<string> {
   }
 }
 
+function BusinessLogoList({
+  savedLogoData,
+  logoAlt,
+  removeLabel,
+  onRemoveSavedLogo,
+}: {
+  savedLogoData: string | null;
+  logoAlt: string;
+  removeLabel: string;
+  onRemoveSavedLogo: () => void;
+}) {
+  const fileUpload = useFileUploadContext();
+  const files = fileUpload.acceptedFiles;
+
+  if (files.length === 0) {
+    if (!savedLogoData) return null;
+
+    return (
+      <Box
+        pos="relative"
+        bg="bg"
+        borderRadius="l2"
+        borderWidth="1px"
+        display="flex"
+        alignItems="center"
+        justifyContent="center"
+        w="auto"
+        boxSize="20"
+        p="2"
+      >
+        <Image
+          src={savedLogoData}
+          alt={logoAlt}
+          w="full"
+          h="full"
+          objectFit="contain"
+        />
+        <Float placement="top-end">
+          <Box
+            asChild
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            boxSize="4"
+            p="2px"
+            cursor="button"
+            layerStyle="fill.solid"
+          >
+            <button
+              type="button"
+              aria-label={removeLabel}
+              onClick={onRemoveSavedLogo}
+            >
+              <X />
+            </button>
+          </Box>
+        </Float>
+      </Box>
+    );
+  }
+
+  return (
+    <FileUpload.ItemGroup>
+      {files.map((file) => (
+        <FileUpload.Item
+          w="auto"
+          boxSize="20"
+          p="2"
+          file={file}
+          key={file.name}
+        >
+          <FileUpload.ItemPreviewImage w="full" h="full" objectFit="contain" />
+          <Float placement="top-end">
+            <FileUpload.ItemDeleteTrigger
+              boxSize="4"
+              layerStyle="fill.solid"
+              aria-label={removeLabel}
+            >
+              <X />
+            </FileUpload.ItemDeleteTrigger>
+          </Float>
+        </FileUpload.Item>
+      ))}
+    </FileUpload.ItemGroup>
+  );
+}
+
 export function BusinessProfileForm({
   initialProfile,
 }: {
@@ -108,7 +197,7 @@ export function BusinessProfileForm({
 }) {
   const router = useRouter();
   const { t } = useLanguage();
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [logoFiles, setLogoFiles] = useState<File[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [isProcessingLogo, setIsProcessingLogo] = useState(false);
 
@@ -155,22 +244,37 @@ export function BusinessProfileForm({
   const previewPrefix = watchedPrefix.trim() || "INV";
   const exampleBillNumber = `${previewPrefix}${new Date().getUTCFullYear()}1001`;
 
-  async function handleLogoChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+  async function handleLogoChange(details: FileUploadFileChangeDetails) {
+    if (details.rejectedFiles.length > 0) {
       setFormError(t.businessProfile.logoInvalidType);
       return;
     }
 
+    const file = details.acceptedFiles[0];
+    if (!file) {
+      setLogoFiles([]);
+      setValue("logoData", null, { shouldDirty: true });
+      return;
+    }
+
+    if (file === logoFiles[0]) {
+      return;
+    }
+
+    if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+      setLogoFiles([]);
+      setFormError(t.businessProfile.logoInvalidType);
+      return;
+    }
+
+    setLogoFiles([file]);
     setFormError(null);
     setIsProcessingLogo(true);
     try {
       const dataUrl = await resizeLogoToDataUrl(file);
       setValue("logoData", dataUrl, { shouldDirty: true });
     } catch {
+      setLogoFiles([]);
       setFormError(t.businessProfile.logoProcessFailed);
     } finally {
       setIsProcessingLogo(false);
@@ -192,6 +296,7 @@ export function BusinessProfileForm({
     }
 
     reset(toFormValues(result.profile));
+    setLogoFiles([]);
     toaster.create({
       title: t.businessProfile.updatedTitle,
       type: "success",
@@ -206,74 +311,31 @@ export function BusinessProfileForm({
           <Field.Label textStyle="md">
             {t.businessProfile.logoLabel}
           </Field.Label>
-          <HStack gap="4" wrap="wrap">
-            {watchedLogoData ? (
-              <Box
-                boxSize="16"
-                rounded="lg"
-                borderWidth="1px"
-                overflow="hidden"
-                bg="bg.subtle"
-              >
-                <Image
-                  src={watchedLogoData}
-                  alt={t.businessProfile.logoAlt}
-                  w="full"
-                  h="full"
-                  objectFit="contain"
-                />
-              </Box>
-            ) : (
-              <Center
-                boxSize="16"
-                rounded="lg"
-                borderWidth="1px"
-                borderStyle="dashed"
-                color="fg.muted"
-                bg="bg.subtle"
-              >
-                <Building2 size={24} />
-              </Center>
-            )}
-            <Stack gap="2">
-              <HStack gap="2" wrap="wrap">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  hidden
-                  onChange={handleLogoChange}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  loading={isProcessingLogo}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={14} />
-                  {watchedLogoData
-                    ? t.businessProfile.changeLogo
-                    : t.businessProfile.uploadLogo}
-                </Button>
-                {watchedLogoData && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    colorPalette="red"
-                    disabled={isProcessingLogo}
-                    onClick={() =>
-                      setValue("logoData", null, { shouldDirty: true })
-                    }
-                  >
-                    <Trash2 size={14} />
-                    {t.businessProfile.removeLogo}
-                  </Button>
-                )}
-              </HStack>
-            </Stack>
-          </HStack>
+          <FileUpload.Root
+            accept={["image/png", "image/jpeg", "image/webp"]}
+            maxFiles={1}
+            acceptedFiles={logoFiles}
+            onFileChange={handleLogoChange}
+            disabled={isProcessingLogo}
+          >
+            <FileUpload.HiddenInput />
+            <FileUpload.Trigger asChild>
+              <Button variant="outline" size="sm" loading={isProcessingLogo}>
+                <FileImage />
+                {watchedLogoData
+                  ? t.businessProfile.changeLogo
+                  : t.businessProfile.uploadLogo}
+              </Button>
+            </FileUpload.Trigger>
+            <BusinessLogoList
+              savedLogoData={watchedLogoData}
+              logoAlt={t.businessProfile.logoAlt}
+              removeLabel={t.businessProfile.removeLogo}
+              onRemoveSavedLogo={() =>
+                setValue("logoData", null, { shouldDirty: true })
+              }
+            />
+          </FileUpload.Root>
         </Field.Root>
 
         <Field.Root invalid={!!errors.businessName}>

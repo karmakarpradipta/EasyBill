@@ -1,37 +1,30 @@
-import path from "node:path";
 import { Font } from "@react-pdf/renderer";
 
 let fontsRegistered = false;
 
+function getPublicFontUrl(filename: string): string {
+  if (typeof window !== "undefined") {
+    return `${window.location.origin}/fonts/${filename}`;
+  }
+  return `/fonts/${filename}`;
+}
+
 /**
- * Registers static Noto Sans and Noto Sans Bengali TTF fonts once on the server
- * so INR (`₹`), Latin/digits (`0-9`), and Bengali text render cleanly in PDFs.
+ * Registers static Noto Sans and Noto Sans Bengali TTF fonts once in the
+ * browser so INR (`₹`), Latin/digits (`0-9`), and Bengali text render cleanly.
  */
 export function registerPdfFonts(): void {
   if (fontsRegistered) return;
-
-  const notoSansDir = path.join(
-    process.cwd(),
-    "node_modules",
-    "@expo-google-fonts",
-    "noto-sans",
-  );
-  const notoBengaliDir = path.join(
-    process.cwd(),
-    "node_modules",
-    "@expo-google-fonts",
-    "noto-sans-bengali",
-  );
 
   Font.register({
     family: "NotoSans",
     fonts: [
       {
-        src: path.join(notoSansDir, "400Regular", "NotoSans_400Regular.ttf"),
+        src: getPublicFontUrl("NotoSans-Regular.ttf"),
         fontWeight: 400,
       },
       {
-        src: path.join(notoSansDir, "700Bold", "NotoSans_700Bold.ttf"),
+        src: getPublicFontUrl("NotoSans-Bold.ttf"),
         fontWeight: 700,
       },
     ],
@@ -41,19 +34,11 @@ export function registerPdfFonts(): void {
     family: "NotoSansBengali",
     fonts: [
       {
-        src: path.join(
-          notoBengaliDir,
-          "400Regular",
-          "NotoSansBengali_400Regular.ttf",
-        ),
+        src: getPublicFontUrl("NotoSansBengali-Regular.ttf"),
         fontWeight: 400,
       },
       {
-        src: path.join(
-          notoBengaliDir,
-          "700Bold",
-          "NotoSansBengali_700Bold.ttf",
-        ),
+        src: getPublicFontUrl("NotoSansBengali-Bold.ttf"),
         fontWeight: 700,
       },
     ],

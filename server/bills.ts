@@ -15,6 +15,11 @@ import {
   products,
   units,
 } from "@/db/schema";
+import { getBillDetail, type BillDetail } from "@/lib/bill-form-data";
+import {
+  getOrCreateBusinessProfile,
+  type BusinessProfileData,
+} from "@/lib/business-profile";
 import { calculateBillLine, calculateBillTotals } from "@/lib/money";
 import { getSession } from "@/lib/session";
 
@@ -674,6 +679,46 @@ export async function permanentDeleteBills(
         error instanceof Error
           ? error.message
           : "Could not permanently delete bills.",
+    };
+  }
+}
+
+/**
+ * Fetches full bill details and business profile for client-side PDF rendering.
+ */
+export async function getBillPdfData(
+  id: string,
+): Promise<
+  | { success: true; bill: BillDetail; businessProfile: BusinessProfileData }
+  | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = billIdSchema.safeParse({ id });
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill ID.",
+    };
+  }
+
+  try {
+    const [bill, businessProfile] = await Promise.all([
+      getBillDetail(parsed.data.id),
+      getOrCreateBusinessProfile(),
+    ]);
+
+    if (!bill) {
+      return { success: false, message: "Bill not found." };
+    }
+
+    return { success: true, bill, businessProfile };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Could not load bill details.",
     };
   }
 }

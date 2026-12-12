@@ -39,6 +39,12 @@ import {
   getMessages,
 } from "@/lib/i18n";
 import { formatInr, formatQuantity } from "@/lib/money";
+import {
+  generateBillPdfBlob,
+  getSafePdfFilename,
+  openPdfBlobInTab,
+  triggerPdfDownload,
+} from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toaster } from "@/components/ui/toaster";
@@ -61,6 +67,45 @@ export function BillPrintView({
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isPermanentDeleteOpen, setIsPermanentDeleteOpen] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
+  const [pdfAction, setPdfAction] = useState<"open" | "download" | null>(null);
+
+  async function handleOpenPdf() {
+    if (pdfAction) return;
+    const popup = window.open("", "_blank");
+    setPdfAction("open");
+    try {
+      const blob = await generateBillPdfBlob(bill, businessProfile);
+      openPdfBlobInTab(blob, popup, getSafePdfFilename(bill.billNumber));
+    } catch (error) {
+      popup?.close();
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (pdfAction) return;
+    setPdfAction("download");
+    try {
+      const blob = await generateBillPdfBlob(bill, businessProfile);
+      triggerPdfDownload(blob, getSafePdfFilename(bill.billNumber));
+    } catch (error) {
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  }
 
   async function handleSoftDelete() {
     setIsMutating(true);
@@ -180,21 +225,26 @@ export function BillPrintView({
               </Button>
             </>
           )}
-          <Button asChild variant="outline" size="md">
-            <a
-              href={`/api/bills/${bill.id}/pdf`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <FileText size={16} />
-              {t.bills.openPdf}
-            </a>
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            loading={pdfAction === "open"}
+            disabled={pdfAction !== null && pdfAction !== "open"}
+            onClick={() => void handleOpenPdf()}
+          >
+            <FileText size={16} />
+            {t.bills.openPdf}
           </Button>
-          <Button asChild size="md">
-            <a href={`/api/bills/${bill.id}/pdf?download=1`}>
-              <Download size={16} />
-              {t.bills.downloadPdf}
-            </a>
+          <Button
+            type="button"
+            size="md"
+            loading={pdfAction === "download"}
+            disabled={pdfAction !== null && pdfAction !== "download"}
+            onClick={() => void handleDownloadPdf()}
+          >
+            <Download size={16} />
+            {t.bills.downloadPdf}
           </Button>
         </HStack>
       </HStack>

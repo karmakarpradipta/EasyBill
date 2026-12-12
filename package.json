@@ -14,8 +14,6 @@
     "@chakra-ui/react": "^3.38.0",
     "@emotion/cache": "^11.14.0",
     "@emotion/react": "^11.14.0",
-    "@expo-google-fonts/noto-sans": "^0.4.2",
-    "@expo-google-fonts/noto-sans-bengali": "^0.4.4",
     "@hookform/resolvers": "^7.0.10",
     "@neondatabase/serverless": "^1.2.2",
     "@react-pdf/renderer": "^4.9.2",

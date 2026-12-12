@@ -1,29 +1,43 @@
 "use client";
 
+import { useCallback } from "react";
+import type { BillDetail } from "@/lib/bill-form-data";
+import type { BusinessProfileData } from "@/lib/business-profile";
 import { formatMessage } from "@/lib/i18n";
 import { formatInr } from "@/lib/money";
+import {
+  generateBillsBatchPdfBlob,
+  getSafePdfFilename,
+} from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
 import { PdfPreviewShell } from "@/components/pdf-preview-shell";
 
 export function BillsBatchPrintView({
-  billIds,
-  billNumbers,
+  bills,
+  businessProfile,
   totalAmount,
 }: {
-  billIds: string[];
-  billNumbers: string[];
+  bills: BillDetail[];
+  businessProfile: BusinessProfileData;
   totalAmount: string;
 }) {
   const { t } = useLanguage();
 
-  const idsParam = billIds.join(",");
-  const inlinePdfUrl = `/api/bills/pdf?ids=${encodeURIComponent(idsParam)}`;
-  const downloadPdfUrl = `${inlinePdfUrl}&download=1`;
+  const billNumbers = bills.map((bill) => bill.billNumber);
+  const filename =
+    bills.length === 1
+      ? getSafePdfFilename(bills[0].billNumber)
+      : `bills-batch-${bills.length}.pdf`;
+
+  const generatePdf = useCallback(
+    () => generateBillsBatchPdfBlob(bills, businessProfile),
+    [bills, businessProfile],
+  );
 
   const subtitle =
     billNumbers.length > 0
       ? formatMessage(t.bills.printBillsSummary, {
-          count: billIds.length,
+          count: bills.length,
           bills:
             billNumbers.length <= 6
               ? billNumbers.join(", ")
@@ -35,12 +49,12 @@ export function BillsBatchPrintView({
     <PdfPreviewShell
       title={t.bills.printPreviewTitle}
       subtitle={subtitle}
-      hasData={billIds.length > 0}
-      inlinePdfUrl={inlinePdfUrl}
-      downloadPdfUrl={downloadPdfUrl}
+      hasData={bills.length > 0}
+      filename={filename}
+      generatePdf={generatePdf}
       showPrintButton
       stats={[
-        { label: t.loadsheet.billsCountLabel, value: billIds.length },
+        { label: t.loadsheet.billsCountLabel, value: bills.length },
         { label: t.bills.printTotalAmountLabel, value: formatInr(totalAmount) },
       ]}
       emptyTitle={t.bills.noBillsSelectedForPrintTitle}
