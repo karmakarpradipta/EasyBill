@@ -1,0 +1,679 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db/drizzle";
+import {
+  billCounters,
+  billItems,
+  bills,
+  businessProfile,
+  customers,
+  markets,
+  productPackUnits,
+  products,
+  units,
+} from "@/db/schema";
+import { calculateBillLine, calculateBillTotals } from "@/lib/money";
+import { getSession } from "@/lib/session";
+
+const billItemInputSchema = z
+  .object({
+    productId: z.string().uuid("Select a valid product.").nullable(),
+    legacyBillItemId: z.string().uuid().optional().nullable(),
+    packUnitId: z.string().uuid().nullable(),
+    quantity: z.string().trim(),
+    rate: z.string().trim(),
+    discountType: z.enum(["none", "flat", "percent"]),
+    discountValue: z.string().trim(),
+  })
+  .refine((item) => Boolean(item.productId || item.legacyBillItemId), {
+    message: "Select a valid product.",
+  });
+
+const billFieldsSchema = z.object({
+  billDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid bill date."),
+  customerId: z.string().uuid("Please select a customer."),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Notes must be 500 characters or fewer.")
+    .optional()
+    .nullable(),
+  items: z
+    .array(billItemInputSchema)
+    .min(1, "Add at least one product row to the bill."),
+});
+
+const updateBillSchema = billFieldsSchema.extend({
+  id: z.string().uuid("Invalid bill ID."),
+});
+
+const billIdSchema = z.object({
+  id: z.string().uuid("Invalid bill ID."),
+});
+
+export type BillFormSubmitInput = z.input<typeof billFieldsSchema>;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function normalizeOptionalText(value?: string | null): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function isValidCalendarDate(isoDate: string): boolean {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function revalidateBillRelatedPaths(billId?: string) {
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/bills");
+  revalidatePath("/dashboard/trash");
+  revalidatePath("/dashboard/customers");
+  revalidatePath("/dashboard/markets");
+  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/units");
+  if (billId) {
+    revalidatePath(`/dashboard/bills/${billId}`);
+    revalidatePath(`/dashboard/bills/${billId}/edit`);
+  }
+}
+
+async function resolveAndValidateBillPayload(
+  tx: Tx,
+  data: z.infer<typeof billFieldsSchema>,
+  options: { isCreate: boolean; existingBillId?: string },
+) {
+  if (!isValidCalendarDate(data.billDate)) {
+    throw new Error("Enter a valid bill date.");
+  }
+
+  const [customerRow] = await tx
+    .select({
+      id: customers.id,
+      name: customers.name,
+      nameBn: customers.nameBn,
+      phone: customers.phone,
+      address: customers.address,
+      isActive: customers.isActive,
+      isSoftDeleted: customers.isSoftDeleted,
+      marketId: markets.id,
+      marketName: markets.name,
+      marketNameBn: markets.nameBn,
+      marketIsActive: markets.isActive,
+      marketIsSoftDeleted: markets.isSoftDeleted,
+    })
+    .from(customers)
+    .innerJoin(markets, eq(customers.marketId, markets.id))
+    .where(eq(customers.id, data.customerId))
+    .limit(1);
+
+  if (!customerRow) {
+    throw new Error("Selected customer was not found.");
+  }
+  if (
+    options.isCreate &&
+    (customerRow.isSoftDeleted || customerRow.marketIsSoftDeleted)
+  ) {
+    throw new Error("Selected customer or market is in Trash.");
+  }
+  if (options.isCreate && (!customerRow.isActive || !customerRow.marketIsActive)) {
+    throw new Error("Selected customer or market is archived.");
+  }
+
+  const productIds = Array.from(
+    new Set(
+      data.items
+        .map((item) => item.productId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const legacyItemIds = Array.from(
+    new Set(
+      data.items
+        .filter((item) => !item.productId && item.legacyBillItemId)
+        .map((item) => item.legacyBillItemId as string),
+    ),
+  );
+  const packUnitIds = Array.from(
+    new Set(
+      data.items
+        .map((item) => item.packUnitId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+
+  const [productRows, legacyItemRows, packRows] = await Promise.all([
+    productIds.length > 0
+      ? tx
+          .select({
+            id: products.id,
+            name: products.name,
+            nameBn: products.nameBn,
+            isActive: products.isActive,
+            isSoftDeleted: products.isSoftDeleted,
+            baseUnitName: units.name,
+            baseUnitNameBn: units.nameBn,
+            baseUnitSymbol: units.symbol,
+            baseUnitAllowDecimal: units.allowDecimal,
+            baseUnitIsSoftDeleted: units.isSoftDeleted,
+          })
+          .from(products)
+          .innerJoin(units, eq(products.baseUnitId, units.id))
+          .where(inArray(products.id, productIds))
+      : [],
+    legacyItemIds.length > 0 && options.existingBillId
+      ? tx
+          .select({
+            id: billItems.id,
+            productId: billItems.productId,
+            packUnitId: billItems.packUnitId,
+            productName: billItems.productName,
+            productNameBn: billItems.productNameBn,
+            unitName: billItems.unitName,
+            unitNameBn: billItems.unitNameBn,
+            baseUnitName: billItems.baseUnitName,
+            baseUnitNameBn: billItems.baseUnitNameBn,
+            baseUnitSymbol: billItems.baseUnitSymbol,
+            conversionFactorSnapshot: billItems.conversionFactorSnapshot,
+          })
+          .from(billItems)
+          .where(
+            and(
+              eq(billItems.billId, options.existingBillId),
+              inArray(billItems.id, legacyItemIds),
+            ),
+          )
+      : [],
+    packUnitIds.length > 0
+      ? tx
+          .select({
+            id: productPackUnits.id,
+            productId: productPackUnits.productId,
+            name: productPackUnits.name,
+            nameBn: productPackUnits.nameBn,
+            quantityInBase: productPackUnits.quantityInBase,
+            isActive: productPackUnits.isActive,
+          })
+          .from(productPackUnits)
+          .where(inArray(productPackUnits.id, packUnitIds))
+      : [],
+  ]);
+
+  const productMap = new Map(productRows.map((row) => [row.id, row]));
+  const legacyItemMap = new Map(legacyItemRows.map((row) => [row.id, row]));
+  const packMap = new Map(packRows.map((row) => [row.id, row]));
+
+  const resolvedItems = data.items.map((item, idx) => {
+    if (!item.productId) {
+      const legacy = item.legacyBillItemId
+        ? legacyItemMap.get(item.legacyBillItemId)
+        : undefined;
+      if (!legacy) {
+        throw new Error(`Row ${idx + 1}: Selected product was not found.`);
+      }
+      const computed = calculateBillLine({
+        quantity: item.quantity,
+        rate: item.rate,
+        discountType: item.discountType,
+        discountValue: item.discountValue,
+        allowDecimalQuantity: true,
+      });
+      if (!computed) {
+        throw new Error(
+          `Row ${idx + 1}: Check quantity, rate, or discount values for "${legacy.productName}".`,
+        );
+      }
+      return {
+        position: idx + 1,
+        productId: legacy.productId,
+        packUnitId: legacy.packUnitId,
+        productName: legacy.productName,
+        productNameBn: legacy.productNameBn ?? null,
+        unitName: legacy.unitName,
+        unitNameBn: legacy.unitNameBn ?? null,
+        baseUnitName: legacy.baseUnitName ?? null,
+        baseUnitNameBn: legacy.baseUnitNameBn ?? null,
+        baseUnitSymbol: legacy.baseUnitSymbol ?? null,
+        conversionFactorSnapshot: legacy.conversionFactorSnapshot,
+        ...computed,
+      };
+    }
+
+    const product = productMap.get(item.productId);
+    if (!product) {
+      throw new Error(`Row ${idx + 1}: Selected product was not found.`);
+    }
+    if (
+      options.isCreate &&
+      (product.isSoftDeleted || product.baseUnitIsSoftDeleted)
+    ) {
+      throw new Error(`Row ${idx + 1}: "${product.name}" is in Trash.`);
+    }
+    if (options.isCreate && !product.isActive) {
+      throw new Error(`Row ${idx + 1}: "${product.name}" is archived.`);
+    }
+
+    let unitName = product.baseUnitName;
+    let unitNameBn = product.baseUnitNameBn ?? null;
+    let allowDecimalQuantity = product.baseUnitAllowDecimal;
+    let conversionFactorSnapshot = "1.000";
+
+    if (item.packUnitId) {
+      const pack = packMap.get(item.packUnitId);
+      if (!pack || pack.productId !== product.id) {
+        throw new Error(
+          `Row ${idx + 1}: Selected pack unit does not belong to "${product.name}".`,
+        );
+      }
+      if (options.isCreate && !pack.isActive) {
+        throw new Error(`Row ${idx + 1}: Pack "${pack.name}" is archived.`);
+      }
+      unitName = pack.name;
+      unitNameBn = pack.nameBn ?? null;
+      allowDecimalQuantity = true;
+      conversionFactorSnapshot = pack.quantityInBase;
+    }
+
+    const computed = calculateBillLine({
+      quantity: item.quantity,
+      rate: item.rate,
+      discountType: item.discountType,
+      discountValue: item.discountValue,
+      allowDecimalQuantity,
+    });
+    if (!computed) {
+      throw new Error(
+        `Row ${idx + 1}: Check quantity, rate, or discount values for "${product.name}".`,
+      );
+    }
+
+    return {
+      position: idx + 1,
+      productId: product.id,
+      packUnitId: item.packUnitId,
+      productName: product.name,
+      productNameBn: product.nameBn ?? null,
+      unitName,
+      unitNameBn,
+      baseUnitName: product.baseUnitName,
+      baseUnitNameBn: product.baseUnitNameBn ?? null,
+      baseUnitSymbol: product.baseUnitSymbol ?? null,
+      conversionFactorSnapshot,
+      ...computed,
+    };
+  });
+
+  const totals = calculateBillTotals(resolvedItems);
+
+  return {
+    customerRow,
+    resolvedItems,
+    totals,
+  };
+}
+
+export async function createBill(
+  input: BillFormSubmitInput,
+): Promise<
+  | { success: true; id: string; billNumber: string }
+  | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = billFieldsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill details.",
+    };
+  }
+
+  const data = parsed.data;
+  const billYear = Number(data.billDate.slice(0, 4));
+
+  try {
+    const created = await db.transaction(async (tx) => {
+      const { customerRow, resolvedItems, totals } =
+        await resolveAndValidateBillPayload(tx, data, { isCreate: true });
+
+      await tx
+        .insert(businessProfile)
+        .values({ id: 1 })
+        .onConflictDoNothing({ target: businessProfile.id });
+
+      const [profile] = await tx
+        .select({ billPrefix: businessProfile.billPrefix })
+        .from(businessProfile)
+        .where(eq(businessProfile.id, 1))
+        .limit(1);
+
+      const prefix = profile?.billPrefix || "INV";
+
+      const [counter] = await tx
+        .insert(billCounters)
+        .values({ year: billYear, lastNumber: 1001 })
+        .onConflictDoUpdate({
+          target: billCounters.year,
+          set: { lastNumber: sql`${billCounters.lastNumber} + 1` },
+        })
+        .returning({ lastNumber: billCounters.lastNumber });
+
+      const sequence = counter.lastNumber;
+      const billNumber = `${prefix}${billYear}${sequence}`;
+
+      const [insertedBill] = await tx
+        .insert(bills)
+        .values({
+          billNumber,
+          billYear,
+          sequence,
+          billDate: data.billDate,
+          customerId: customerRow.id,
+          marketId: customerRow.marketId,
+          customerName: customerRow.name,
+          customerNameBn: customerRow.nameBn ?? null,
+          customerPhone: customerRow.phone,
+          customerAddress: customerRow.address,
+          marketName: customerRow.marketName,
+          marketNameBn: customerRow.marketNameBn ?? null,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalAmount: totals.totalAmount,
+          notes: normalizeOptionalText(data.notes),
+        })
+        .returning({ id: bills.id, billNumber: bills.billNumber });
+
+      await tx.insert(billItems).values(
+        resolvedItems.map((item) => ({
+          billId: insertedBill.id,
+          ...item,
+        })),
+      );
+
+      return insertedBill;
+    });
+
+    revalidateBillRelatedPaths(created.id);
+    return { success: true, id: created.id, billNumber: created.billNumber };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Could not create bill.",
+    };
+  }
+}
+
+export async function updateBill(
+  input: BillFormSubmitInput & { id: string },
+): Promise<
+  { success: true; id: string } | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = updateBillSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill details.",
+    };
+  }
+
+  const data = parsed.data;
+
+  try {
+    await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: bills.id, isSoftDeleted: bills.isSoftDeleted })
+        .from(bills)
+        .where(eq(bills.id, data.id))
+        .limit(1);
+
+      if (!existing) {
+        throw new Error("Bill not found.");
+      }
+      if (existing.isSoftDeleted) {
+        throw new Error("Restore the bill before editing it.");
+      }
+
+      const { customerRow, resolvedItems, totals } =
+        await resolveAndValidateBillPayload(tx, data, {
+          isCreate: false,
+          existingBillId: data.id,
+        });
+
+      await tx
+        .update(bills)
+        .set({
+          billDate: data.billDate,
+          customerId: customerRow.id,
+          marketId: customerRow.marketId,
+          customerName: customerRow.name,
+          customerNameBn: customerRow.nameBn ?? null,
+          customerPhone: customerRow.phone,
+          customerAddress: customerRow.address,
+          marketName: customerRow.marketName,
+          marketNameBn: customerRow.marketNameBn ?? null,
+          subtotal: totals.subtotal,
+          totalDiscount: totals.totalDiscount,
+          totalAmount: totals.totalAmount,
+          notes: normalizeOptionalText(data.notes),
+        })
+        .where(eq(bills.id, data.id));
+
+      await tx.delete(billItems).where(eq(billItems.billId, data.id));
+
+      await tx.insert(billItems).values(
+        resolvedItems.map((item) => ({
+          billId: data.id,
+          ...item,
+        })),
+      );
+    });
+
+    revalidateBillRelatedPaths(data.id);
+    return { success: true, id: data.id };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Could not update bill.",
+    };
+  }
+}
+
+const billIdsSchema = z
+  .array(z.string().uuid("Invalid bill ID."))
+  .min(1, "Select at least one bill.");
+
+export async function softDeleteBill(
+  id: string,
+): Promise<{ success: true } | { success: false; message: string }> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = billIdSchema.safeParse({ id });
+  if (!parsed.success) {
+    return { success: false, message: "Invalid bill ID." };
+  }
+
+  const updated = await db
+    .update(bills)
+    .set({ isSoftDeleted: true, deletedAt: new Date() })
+    .where(and(eq(bills.id, parsed.data.id), eq(bills.isSoftDeleted, false)))
+    .returning({ id: bills.id });
+
+  if (updated.length === 0) {
+    return { success: false, message: "Bill not found." };
+  }
+
+  revalidateBillRelatedPaths(parsed.data.id);
+  return { success: true };
+}
+
+export async function softDeleteBills(
+  ids: string[],
+): Promise<
+  { success: true; count: number } | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const uniqueIds = Array.from(new Set(ids));
+  const parsed = billIdsSchema.safeParse(uniqueIds);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill selection.",
+    };
+  }
+
+  const updated = await db
+    .update(bills)
+    .set({ isSoftDeleted: true, deletedAt: new Date() })
+    .where(
+      and(inArray(bills.id, parsed.data), eq(bills.isSoftDeleted, false)),
+    )
+    .returning({ id: bills.id });
+
+  if (updated.length === 0) {
+    return { success: false, message: "No matching active bills found." };
+  }
+
+  for (const row of updated) {
+    revalidateBillRelatedPaths(row.id);
+  }
+  if (updated.length === 0) {
+    revalidateBillRelatedPaths();
+  }
+  return { success: true, count: updated.length };
+}
+
+export async function restoreBill(
+  id: string,
+): Promise<{ success: true } | { success: false; message: string }> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = billIdSchema.safeParse({ id });
+  if (!parsed.success) {
+    return { success: false, message: "Invalid bill ID." };
+  }
+
+  const updated = await db
+    .update(bills)
+    .set({ isSoftDeleted: false, deletedAt: null })
+    .where(and(eq(bills.id, parsed.data.id), eq(bills.isSoftDeleted, true)))
+    .returning({ id: bills.id });
+
+  if (updated.length === 0) {
+    return { success: false, message: "Bill not found in trash." };
+  }
+
+  revalidateBillRelatedPaths(parsed.data.id);
+  return { success: true };
+}
+
+export async function restoreBills(
+  ids: string[],
+): Promise<
+  { success: true; count: number } | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const uniqueIds = Array.from(new Set(ids));
+  const parsed = billIdsSchema.safeParse(uniqueIds);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill selection.",
+    };
+  }
+
+  const updated = await db
+    .update(bills)
+    .set({ isSoftDeleted: false, deletedAt: null })
+    .where(and(inArray(bills.id, parsed.data), eq(bills.isSoftDeleted, true)))
+    .returning({ id: bills.id });
+
+  if (updated.length === 0) {
+    return { success: false, message: "No matching bills found in trash." };
+  }
+
+  for (const row of updated) {
+    revalidateBillRelatedPaths(row.id);
+  }
+  return { success: true, count: updated.length };
+}
+
+export async function permanentDeleteBills(
+  ids: string[],
+): Promise<
+  { success: true; count: number } | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const uniqueIds = Array.from(new Set(ids));
+  const parsed = billIdsSchema.safeParse(uniqueIds);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill selection.",
+    };
+  }
+
+  try {
+    const deletedIds = await db.transaction(async (tx) => {
+      const targetRows = await tx
+        .select({ id: bills.id })
+        .from(bills)
+        .where(
+          and(inArray(bills.id, parsed.data), eq(bills.isSoftDeleted, true)),
+        );
+
+      const targetIds = targetRows.map((row) => row.id);
+      if (targetIds.length === 0) {
+        return [];
+      }
+
+      // Explicitly delete all child bill_items first, then the parent bills.
+      await tx.delete(billItems).where(inArray(billItems.billId, targetIds));
+      await tx.delete(bills).where(inArray(bills.id, targetIds));
+
+      return targetIds;
+    });
+
+    if (deletedIds.length === 0) {
+      return { success: false, message: "No matching bills found in trash." };
+    }
+
+    for (const id of deletedIds) {
+      revalidateBillRelatedPaths(id);
+    }
+    return { success: true, count: deletedIds.length };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Could not permanently delete bills.",
+    };
+  }
+}
