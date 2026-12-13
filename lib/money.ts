@@ -266,3 +266,247 @@ export function calculatePackBreakdown(
 
   return parts;
 }
+
+const EN_ONES = [
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
+];
+
+const EN_TENS = [
+  "",
+  "",
+  "Twenty",
+  "Thirty",
+  "Forty",
+  "Fifty",
+  "Sixty",
+  "Seventy",
+  "Eighty",
+  "Ninety",
+];
+
+const BN_NUMBERS = [
+  "শূন্য",
+  "এক",
+  "দুই",
+  "তিন",
+  "চার",
+  "পাঁচ",
+  "ছয়",
+  "সাত",
+  "আট",
+  "নয়",
+  "দশ",
+  "এগারো",
+  "বারো",
+  "তেরো",
+  "চৌদ্দ",
+  "পনেরো",
+  "ষোল",
+  "সতেরো",
+  "আঠারো",
+  "উনিশ",
+  "বিশ",
+  "একুশ",
+  "বাইশ",
+  "তেইশ",
+  "চব্বিশ",
+  "পঁচিশ",
+  "ছাব্বিশ",
+  "সাতাশ",
+  "আঠাশ",
+  "ঊনত্রিশ",
+  "ত্রিশ",
+  "একত্রিশ",
+  "বত্রিশ",
+  "তেত্রিশ",
+  "চৌত্রিশ",
+  "পঁয়ত্রিশ",
+  "ছত্রিশ",
+  "সাঁইত্রিশ",
+  "আটত্রিশ",
+  "ঊনচল্লিশ",
+  "চল্লিশ",
+  "একচল্লিশ",
+  "বিয়াল্লিশ",
+  "তেতাল্লিশ",
+  "চুয়াল্লিশ",
+  "পঁয়তাল্লিশ",
+  "ছেচল্লিশ",
+  "সাতচল্লিশ",
+  "আটচল্লিশ",
+  "ঊনপঞ্চাশ",
+  "পঞ্চাশ",
+  "একান্ন",
+  "বাহান্ন",
+  "তিপ্পান্ন",
+  "চুয়ান্ন",
+  "পঞ্চান্ন",
+  "ছাপ্পান্ন",
+  "সাতান্ন",
+  "আটান্ন",
+  "ঊনষাট",
+  "ষাট",
+  "একষট্টি",
+  "বাষট্টি",
+  "তেষট্টি",
+  "চৌষট্টি",
+  "পঁয়ষট্টি",
+  "ছেষট্টি",
+  "সাতষট্টি",
+  "আটষট্টি",
+  "ঊনসত্তর",
+  "সত্তর",
+  "একাত্তর",
+  "বাহাত্তর",
+  "তিয়াত্তর",
+  "চুয়াত্তর",
+  "পঁচাত্তর",
+  "ছিয়াত্তর",
+  "সাতাত্তর",
+  "আটাত্তর",
+  "ঊনআশি",
+  "আশি",
+  "একাশি",
+  "বিরাশি",
+  "তিরাশি",
+  "চুরাশি",
+  "পঁচাশি",
+  "ছিয়াশি",
+  "সাতাশি",
+  "আটাশি",
+  "ঊননব্বই",
+  "নব্বই",
+  "একানব্বই",
+  "বিরানব্বই",
+  "তিরানব্বই",
+  "চুরানব্বই",
+  "পঁচানব্বই",
+  "ছিয়ানব্বই",
+  "সাতানব্বই",
+  "আটানব্বই",
+  "নিরানব্বই",
+];
+
+function twoDigitToEnglish(n: number): string {
+  if (n < 20) return EN_ONES[n] ?? "";
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return ones > 0 ? `${EN_TENS[tens]} ${EN_ONES[ones]}` : EN_TENS[tens];
+}
+
+function integerToIndianEnglish(num: number): string {
+  if (num === 0) return "Zero";
+
+  const parts: string[] = [];
+  const crores = Math.floor(num / 10_000_000);
+  if (crores > 0) {
+    parts.push(`${integerToIndianEnglish(crores)} Crore`);
+  }
+  const lakhs = Math.floor((num % 10_000_000) / 100_000);
+  if (lakhs > 0) {
+    parts.push(`${twoDigitToEnglish(lakhs)} Lakh`);
+  }
+  const thousands = Math.floor((num % 100_000) / 1_000);
+  if (thousands > 0) {
+    parts.push(`${twoDigitToEnglish(thousands)} Thousand`);
+  }
+  const hundreds = Math.floor((num % 1_000) / 100);
+  if (hundreds > 0) {
+    parts.push(`${EN_ONES[hundreds]} Hundred`);
+  }
+  const remainder = num % 100;
+  if (remainder > 0) {
+    parts.push(twoDigitToEnglish(remainder));
+  }
+
+  return parts.join(" ");
+}
+
+function integerToIndianBengali(num: number): string {
+  if (num === 0) return BN_NUMBERS[0];
+
+  const parts: string[] = [];
+  const crores = Math.floor(num / 10_000_000);
+  if (crores > 0) {
+    parts.push(`${integerToIndianBengali(crores)} কোটি`);
+  }
+  const lakhs = Math.floor((num % 10_000_000) / 100_000);
+  if (lakhs > 0) {
+    parts.push(`${BN_NUMBERS[lakhs]} লক্ষ`);
+  }
+  const thousands = Math.floor((num % 100_000) / 1_000);
+  if (thousands > 0) {
+    parts.push(`${BN_NUMBERS[thousands]} হাজার`);
+  }
+  const hundreds = Math.floor((num % 1_000) / 100);
+  if (hundreds > 0) {
+    parts.push(`${BN_NUMBERS[hundreds]} শত`);
+  }
+  const remainder = num % 100;
+  if (remainder > 0) {
+    parts.push(BN_NUMBERS[remainder]);
+  }
+
+  return parts.join(" ");
+}
+
+/**
+ * Formats a currency amount in Indian numbering words (`Crore`, `Lakh`,
+ * `Thousand`, `Hundred`) for printed invoices in English or Bengali.
+ */
+export function formatInrInWords(
+  value: string | number,
+  language: "en" | "bn",
+): string {
+  let fixed = "0.00";
+  try {
+    const dec = Decimal.max(0, new Decimal(value || "0")).toDecimalPlaces(
+      2,
+      Decimal.ROUND_HALF_UP,
+    );
+    fixed = dec.toFixed(2);
+  } catch {
+    fixed = "0.00";
+  }
+
+  const [intStr, paiseStr] = fixed.split(".");
+  const rupees = Number(intStr);
+  const paise = Number(paiseStr);
+
+  if (!Number.isSafeInteger(rupees)) {
+    return formatInr(fixed);
+  }
+
+  if (language === "bn") {
+    const rupeeWords = `${integerToIndianBengali(rupees)} টাকা`;
+    if (paise > 0) {
+      return `${rupeeWords} ${BN_NUMBERS[paise]} পয়সা মাত্র`;
+    }
+    return `${rupeeWords} মাত্র`;
+  }
+
+  const rupeeWords = `Rupees ${integerToIndianEnglish(rupees)}`;
+  if (paise > 0) {
+    return `${rupeeWords} and ${twoDigitToEnglish(paise)} Paise Only`;
+  }
+  return `${rupeeWords} Only`;
+}

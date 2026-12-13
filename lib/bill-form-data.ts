@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, and } from "drizzle-orm";
+import { asc, eq, inArray, and } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import {
   billItems,
@@ -19,14 +19,12 @@ export interface BillCustomerOption {
   marketId: string;
   marketName: string;
   marketNameBn: string | null;
-  isActive: boolean;
 }
 
 export interface BillMarketOption {
   id: string;
   name: string;
   nameBn: string | null;
-  isActive: boolean;
 }
 
 export interface BillPackOption {
@@ -36,7 +34,6 @@ export interface BillPackOption {
   nameBn: string | null;
   quantityInBase: string;
   rate: string;
-  isActive: boolean;
 }
 
 export interface BillProductOption {
@@ -48,7 +45,6 @@ export interface BillProductOption {
   baseUnitSymbol: string | null;
   baseUnitAllowDecimal: boolean;
   defaultRate: string;
-  isActive: boolean;
   packUnits: BillPackOption[];
 }
 
@@ -113,7 +109,6 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
         marketId: customers.marketId,
         marketName: markets.name,
         marketNameBn: markets.nameBn,
-        isActive: customers.isActive,
       })
       .from(customers)
       .innerJoin(markets, eq(customers.marketId, markets.id))
@@ -123,17 +118,16 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
           eq(markets.isSoftDeleted, false),
         ),
       )
-      .orderBy(desc(customers.isActive), asc(customers.name)),
+      .orderBy(asc(customers.name)),
     db
       .select({
         id: markets.id,
         name: markets.name,
         nameBn: markets.nameBn,
-        isActive: markets.isActive,
       })
       .from(markets)
       .where(eq(markets.isSoftDeleted, false))
-      .orderBy(desc(markets.isActive), asc(markets.name)),
+      .orderBy(asc(markets.name)),
     db
       .select({
         id: products.id,
@@ -144,14 +138,13 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
         baseUnitSymbol: units.symbol,
         baseUnitAllowDecimal: units.allowDecimal,
         defaultRate: products.defaultRate,
-        isActive: products.isActive,
       })
       .from(products)
       .innerJoin(units, eq(products.baseUnitId, units.id))
       .where(
         and(eq(products.isSoftDeleted, false), eq(units.isSoftDeleted, false)),
       )
-      .orderBy(desc(products.isActive), asc(products.name)),
+      .orderBy(asc(products.name)),
     db
       .select({
         id: productPackUnits.id,
@@ -160,12 +153,11 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
         nameBn: productPackUnits.nameBn,
         quantityInBase: productPackUnits.quantityInBase,
         rate: productPackUnits.rate,
-        isActive: productPackUnits.isActive,
       })
       .from(productPackUnits)
       .innerJoin(products, eq(productPackUnits.productId, products.id))
       .where(eq(products.isSoftDeleted, false))
-      .orderBy(desc(productPackUnits.isActive), asc(productPackUnits.name)),
+      .orderBy(asc(productPackUnits.name)),
   ]);
 
   const packsByProduct = new Map<string, BillPackOption[]>();
@@ -178,7 +170,6 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
       nameBn: pack.nameBn ?? null,
       quantityInBase: pack.quantityInBase,
       rate: pack.rate,
-      isActive: pack.isActive,
     });
     packsByProduct.set(pack.productId, list);
   }
@@ -191,13 +182,11 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
       marketId: row.marketId,
       marketName: row.marketName,
       marketNameBn: row.marketNameBn ?? null,
-      isActive: row.isActive,
     })),
     markets: marketRows.map((row) => ({
       id: row.id,
       name: row.name,
       nameBn: row.nameBn ?? null,
-      isActive: row.isActive,
     })),
     products: productRows.map((row) => ({
       id: row.id,
@@ -208,7 +197,6 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
       baseUnitSymbol: row.baseUnitSymbol ?? null,
       baseUnitAllowDecimal: row.baseUnitAllowDecimal,
       defaultRate: row.defaultRate,
-      isActive: row.isActive,
       packUnits: packsByProduct.get(row.id) ?? [],
     })),
     todayDate: getTodayIsoDate(),

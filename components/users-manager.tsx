@@ -172,7 +172,6 @@ export function UsersManager({
     <Stack gap="6">
       <ListToolbar
         initialQuery={query}
-        showStatusFilter={false}
         searchPlaceholder={t.users.searchPlaceholder}
         createLabel={t.common.create}
         onCreate={() => setIsCreateOpen(true)}

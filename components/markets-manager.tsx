@@ -7,7 +7,6 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   Alert,
-  Badge,
   Button,
   Dialog,
   Field,
@@ -19,15 +18,13 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Archive, ArchiveRestore, SearchX, SquarePen, Trash2, X } from "lucide-react";
+import { SearchX, SquarePen, Trash2, X } from "lucide-react";
 import {
   createMarket,
   deleteMarket,
-  setMarketActive,
   updateMarket,
 } from "@/server/markets";
 import { formatMessage, getLocalizedName } from "@/lib/i18n";
-import type { ListStatusFilter } from "@/lib/pagination";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -51,18 +48,16 @@ export function MarketsManager({
   initialNextCursor,
   initialHasMore,
   query,
-  status,
 }: {
   initialMarkets: MarketRow[];
   initialNextCursor: string | null;
   initialHasMore: boolean;
   query: string;
-  status: ListStatusFilter;
 }) {
   const router = useRouter();
   const { language, t } = useLanguage();
 
-  const filterKey = `${query}|${status}`;
+  const filterKey = query;
   const {
     items: loadedMarkets,
     hasMore,
@@ -77,14 +72,12 @@ export function MarketsManager({
     apiPath: "/api/markets",
     queryParams: {
       q: query,
-      status: status === "all" ? "" : status,
     },
   });
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingMarket, setEditingMarket] = useState<MarketRow | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [marketToDelete, setMarketToDelete] = useState<MarketRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -159,30 +152,6 @@ export function MarketsManager({
     router.refresh();
   }
 
-  async function handleToggleActive(item: MarketRow) {
-    setTogglingId(item.id);
-    const result = await setMarketActive({
-      id: item.id,
-      isActive: !item.isActive,
-    });
-    setTogglingId(null);
-
-    if (!result.success) {
-      toaster.create({
-        title: t.markets.statusFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: item.isActive ? t.markets.archivedToast : t.markets.restoredToast,
-      type: "success",
-    });
-    router.refresh();
-  }
-
   async function handleConfirmDelete() {
     if (!marketToDelete) return;
     setIsDeleting(true);
@@ -206,13 +175,12 @@ export function MarketsManager({
     router.refresh();
   }
 
-  const hasFilters = query.length > 0 || status !== "all";
+  const hasFilters = query.length > 0;
 
   return (
     <Stack gap="6">
       <ListToolbar
         initialQuery={query}
-        status={status}
         searchPlaceholder={t.markets.searchPlaceholder}
         createLabel={t.common.create}
         onCreate={openCreateModal}
@@ -224,7 +192,6 @@ export function MarketsManager({
           <Table.Header>
             <Table.Row fontSize="xl" fontWeight="bold">
               <Table.ColumnHeader >{t.markets.colMarket}</Table.ColumnHeader>
-              <Table.ColumnHeader>{t.common.status}</Table.ColumnHeader>
               <Table.ColumnHeader>{t.markets.colCreated}</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">
                 {t.common.actions}
@@ -234,7 +201,7 @@ export function MarketsManager({
           <Table.Body>
             {loadedMarkets.length === 0 ? (
               <TableEmptyRow
-                colSpan={4}
+                colSpan={3}
                 icon={hasFilters ? <SearchX /> : undefined}
                 message={
                   hasFilters ? t.markets.emptyFiltered : t.markets.emptyDefault
@@ -247,16 +214,6 @@ export function MarketsManager({
                     <Text fontWeight="medium" textStyle="lg">
                       {getLocalizedName(item.name, item.nameBn, language)}
                     </Text>
-                  </Table.Cell>
-                  <Table.Cell>
-                    <Badge
-                      colorPalette={item.isActive ? "green" : "red"}
-                      size="lg"
-                    >
-                      {item.isActive
-                        ? t.common.statusActive
-                        : t.common.statusArchived}
-                    </Badge>
                   </Table.Cell>
                   <Table.Cell>
                     <Text textStyle="lg" color="fg.muted">
@@ -275,25 +232,6 @@ export function MarketsManager({
                         onClick={() => openEditModal(item)}
                       >
                         <SquarePen size={16} />
-                      </IconButton>
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        aria-label={
-                          item.isActive ? t.common.archive : t.common.restore
-                        }
-                        title={
-                          item.isActive ? t.common.archive : t.common.restore
-                        }
-                        loading={togglingId === item.id}
-                        onClick={() => handleToggleActive(item)}
-                      >
-                        {item.isActive ? (
-                          <Archive size={16} />
-                        ) : (
-                          <ArchiveRestore size={16} />
-                        )}
                       </IconButton>
                       <IconButton
                         type="button"

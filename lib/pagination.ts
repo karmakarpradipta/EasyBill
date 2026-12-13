@@ -3,11 +3,8 @@ import { z } from "zod";
 
 export const INFINITE_PAGE_SIZE = 20;
 
-export type ListStatusFilter = "all" | "active" | "archived";
-
 export interface ParsedListSearchParams {
   q: string;
-  status: ListStatusFilter;
 }
 
 function readSingleParam(
@@ -17,17 +14,14 @@ function readSingleParam(
 }
 
 /**
- * Normalizes `?q=&status=` URL search parameters for infinite-scrolled lists.
+ * Normalizes `?q=` URL search parameters for infinite-scrolled lists.
  */
 export function parseListSearchParams(
   params: Record<string, string | string[] | undefined>,
 ): ParsedListSearchParams {
   const q = (readSingleParam(params.q) ?? "").trim();
-  const rawStatus = readSingleParam(params.status);
-  const status: ListStatusFilter =
-    rawStatus === "active" || rawStatus === "archived" ? rawStatus : "all";
 
-  return { q, status };
+  return { q };
 }
 
 /**
@@ -69,38 +63,27 @@ export function decodeCursorPayload<T>(
   }
 }
 
-export const activeNameCursorSchema = z.object({
-  isActive: z.boolean(),
+export const nameCursorSchema = z.object({
   name: z.string(),
   id: z.string().uuid(),
 });
 
-export type ActiveNameCursor = z.infer<typeof activeNameCursorSchema>;
+export type NameCursor = z.infer<typeof nameCursorSchema>;
 
 /**
- * Keyset predicate matching `ORDER BY isActive DESC, name ASC, id ASC`.
+ * Keyset predicate matching `ORDER BY name ASC, id ASC`.
  */
-export function buildActiveNameCursorClause(
-  isActiveCol: AnyColumn,
+export function buildNameCursorClause(
   nameCol: AnyColumn,
   idCol: AnyColumn,
-  cursor: ActiveNameCursor | null,
+  cursor: NameCursor | null,
 ): SQL | undefined {
   if (!cursor) return undefined;
 
-  const afterWithinSameActive = or(
+  return or(
     gt(nameCol, cursor.name),
     and(eq(nameCol, cursor.name), gt(idCol, cursor.id)),
   );
-
-  if (cursor.isActive) {
-    return or(
-      and(eq(isActiveCol, true), afterWithinSameActive),
-      eq(isActiveCol, false),
-    );
-  }
-
-  return and(eq(isActiveCol, false), afterWithinSameActive);
 }
 
 /**

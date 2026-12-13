@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { Heading, Skeleton, Stack } from "@chakra-ui/react";
+import { Skeleton, Stack } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getMessages, normalizeLanguage } from "@/lib/i18n";
 import { queryUsersPage } from "@/lib/master-lists-query";
 import { parseListSearchParams } from "@/lib/pagination";
@@ -22,11 +23,7 @@ async function UsersContent({
   const pageData = await queryUsersPage({ q, lang });
 
   return (
-    <Stack gap="6" w="full">
-      <Heading as="h1" size="2xl">
-        {t.users.title}
-      </Heading>
-
+    <PageShell header={<PageHeader title={t.users.title} />}>
       <UsersManager
         initialUsers={pageData.items}
         initialNextCursor={pageData.nextCursor}
@@ -34,7 +31,7 @@ async function UsersContent({
         currentUserId={session.user.id}
         query={q}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -46,7 +43,7 @@ export default function UsersPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="64" w="full" />
         </Stack>

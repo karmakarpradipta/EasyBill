@@ -48,9 +48,10 @@ const updateBusinessProfileSchema = z.object({
   billPrefix: z
     .string()
     .trim()
+    .toUpperCase()
     .min(1, "Bill prefix is required.")
-    .max(12, "Bill prefix must be 12 characters or fewer.")
-    .regex(/^\S+$/, "Bill prefix cannot contain spaces."),
+    .max(4, "Bill prefix must be 4 characters or fewer.")
+    .regex(/^[A-Za-z0-9]+$/, "Bill prefix can only contain letters and numbers."),
   billLanguage: z.enum(["en", "bn"]),
   logoData: z
     .string()

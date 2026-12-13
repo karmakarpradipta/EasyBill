@@ -39,6 +39,7 @@ import {
 } from "lucide-react";
 import {
   getBillPdfData,
+  getBillsBatchPdfData,
   permanentDeleteBills,
   restoreBill,
   restoreBills,
@@ -54,7 +55,9 @@ import {
 import { formatInr } from "@/lib/money";
 import {
   generateBillPdfBlob,
+  generateBillsBatchPdfBlob,
   getSafePdfFilename,
+  openPdfBlobInTab,
   triggerPdfDownload,
 } from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
@@ -121,6 +124,7 @@ export function BillsListView({
   const [downloadingBillId, setDownloadingBillId] = useState<string | null>(
     null,
   );
+  const [isPrintingBatch, setIsPrintingBatch] = useState(false);
 
   async function handleDownloadBillPdf(billId: string) {
     if (downloadingBillId) return;
@@ -437,10 +441,45 @@ export function BillsListView({
     router.push(`/dashboard/bills/loadsheet?ids=${ids.join(",")}`);
   }
 
-  function handlePrintBills() {
+  async function handlePrintBills() {
+    if (isPrintingBatch) return;
     const ids = getOrderedSelectedIds();
     if (ids.length === 0) return;
-    router.push(`/dashboard/bills/print?ids=${ids.join(",")}`);
+
+    const popup = window.open("", "_blank");
+    setIsPrintingBatch(true);
+    try {
+      const result = await getBillsBatchPdfData(ids);
+      if (!result.success) {
+        popup?.close();
+        toaster.create({
+          title: t.common.pdfFailedTitle,
+          description: result.message,
+          type: "error",
+        });
+        return;
+      }
+
+      const blob = await generateBillsBatchPdfBlob(
+        result.bills,
+        result.businessProfile,
+      );
+      const filename =
+        result.bills.length === 1
+          ? getSafePdfFilename(result.bills[0].billNumber)
+          : `bills-batch-${result.bills.length}.pdf`;
+      openPdfBlobInTab(blob, popup, filename);
+    } catch (error) {
+      popup?.close();
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setIsPrintingBatch(false);
+    }
   }
 
   function toggleRowSelection(id: string, checked: boolean) {
@@ -496,9 +535,7 @@ export function BillsListView({
         );
         return {
           value: market.id,
-          label: market.isActive
-            ? displayName
-            : `${displayName} (${t.common.statusArchived})`,
+          label: displayName,
           keywords: getAlternateNameKeyword(
             market.name,
             market.nameBn,
@@ -506,7 +543,7 @@ export function BillsListView({
           ),
         };
       }),
-    [language, markets, t.common.statusArchived],
+    [language, markets],
   );
 
   const confirmDialogCopy = (() => {
@@ -555,7 +592,6 @@ export function BillsListView({
     <Stack gap="6" pb={selectedIds.size > 0 ? "20" : undefined}>
       <ListToolbar
         initialQuery={query}
-        showStatusFilter={false}
         hasExtraFilters={
           fromDate.length > 0 ||
           toDate.length > 0 ||
@@ -971,7 +1007,9 @@ export function BillsListView({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={handlePrintBills}
+                    loading={isPrintingBatch}
+                    disabled={isPrintingBatch}
+                    onClick={() => void handlePrintBills()}
                   >
                     <Printer size={16} />
                     {t.bills.printButton}

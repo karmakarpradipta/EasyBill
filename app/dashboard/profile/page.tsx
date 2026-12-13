@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { Heading, Skeleton, Stack } from "@chakra-ui/react";
+import { Skeleton, Stack } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getMessages } from "@/lib/i18n";
 import { requireSession } from "@/lib/session";
 import { ProfileForm } from "@/components/forms/profile-form";
@@ -9,11 +10,7 @@ async function ProfileContent() {
   const t = getMessages(session.user.language);
 
   return (
-    <Stack gap="6" w="full">
-      <Heading as="h1" size="2xl">
-        {t.profile.title}
-      </Heading>
-
+    <PageShell header={<PageHeader title={t.profile.title} />}>
       <ProfileForm
         user={{
           name: session.user.name,
@@ -21,7 +18,7 @@ async function ProfileContent() {
           image: session.user.image ?? null,
         }}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -29,7 +26,7 @@ export default function ProfilePage() {
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="48" w="full" />
         </Stack>

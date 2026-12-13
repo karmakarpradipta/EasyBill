@@ -1,59 +1,129 @@
 "use client";
 
-import { useCallback } from "react";
+import { useMemo, useState } from "react";
+import NextLink from "next/link";
+import { Button, Card, Heading, Stack, Text } from "@chakra-ui/react";
+import { Download, Printer } from "lucide-react";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
-import { formatMessage } from "@/lib/i18n";
-import { formatInr } from "@/lib/money";
-import { generateLoadsheetPdfBlob } from "@/lib/pdf/client-pdf";
+import { buildLoadsheetModel } from "@/lib/loadsheet-model";
+import {
+  generateLoadsheetPdfBlob,
+  openPdfBlobInTab,
+  triggerPdfDownload,
+} from "@/lib/pdf/client-pdf";
 import { useLanguage } from "@/components/language-provider";
-import { PdfPreviewShell } from "@/components/pdf-preview-shell";
+import { LoadsheetSheet } from "@/components/loadsheet-sheet";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
+import { toaster } from "@/components/ui/toaster";
 
+/**
+ * Displays the instant Delivery Loadsheet sheet in React matching the A4 PDF
+ * layout 1:1, with sticky Print (browser PDF tab) and Download PDF actions.
+ */
 export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
   const { t } = useLanguage();
+  const [pdfAction, setPdfAction] = useState<"open" | "download" | null>(null);
 
-  const filename =
-    data.selectedBillIds.length > 0
-      ? `loadsheet-${data.activeBillsCount}-bills.pdf`
-      : data.selectedDates.length === 1
-        ? `loadsheet-${data.selectedDates[0]}.pdf`
-        : data.selectedDates.length > 1
-          ? `loadsheet-${data.selectedDates[0]}-to-${data.selectedDates[data.selectedDates.length - 1]}.pdf`
-          : "loadsheet.pdf";
+  const model = useMemo(() => buildLoadsheetModel(data), [data]);
 
-  const generatePdf = useCallback(
-    () => generateLoadsheetPdfBlob(data),
-    [data],
-  );
+  async function handlePrintPdf() {
+    if (pdfAction) return;
+    const popup = window.open("", "_blank");
+    setPdfAction("open");
+    try {
+      const blob = await generateLoadsheetPdfBlob(data);
+      openPdfBlobInTab(blob, popup, model.pdfFilename);
+    } catch (error) {
+      popup?.close();
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  }
 
-  const subtitle =
-    data.selectedBillNumbers.length > 0
-      ? formatMessage(t.loadsheet.selectedBillsSummary, {
-          count: data.activeBillsCount,
-          bills:
-            data.selectedBillNumbers.length <= 6
-              ? data.selectedBillNumbers.join(", ")
-              : `${data.selectedBillNumbers.slice(0, 6).join(", ")} +${data.selectedBillNumbers.length - 6}`,
-        })
-      : undefined;
+  async function handleDownloadPdf() {
+    if (pdfAction) return;
+    setPdfAction("download");
+    try {
+      const blob = await generateLoadsheetPdfBlob(data);
+      triggerPdfDownload(blob, model.pdfFilename);
+    } catch (error) {
+      toaster.create({
+        title: t.common.pdfFailedTitle,
+        description:
+          error instanceof Error ? error.message : t.common.pdfFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setPdfAction(null);
+    }
+  }
 
   return (
-    <PdfPreviewShell
-      title={t.loadsheet.previewPageTitle}
-      subtitle={subtitle}
-      hasData={data.selectedBillIds.length > 0}
-      filename={filename}
-      generatePdf={generatePdf}
-      stats={[
-        { label: t.loadsheet.billsCountLabel, value: data.activeBillsCount },
-        { label: t.loadsheet.itemsCountLabel, value: data.rows.length },
-        {
-          label: t.loadsheet.totalAmountLabel,
-          value: formatInr(data.totalBillAmount),
-        },
-      ]}
-      emptyTitle={t.loadsheet.noBillsSelectedTitle}
-      emptyDescription={t.loadsheet.noBillsSelectedDesc}
-      emptyActionLabel={t.loadsheet.backToBills}
-    />
+    <PageShell
+      header={
+        <PageHeader
+          backHref="/dashboard/bills"
+          backLabel={t.loadsheet.backToBills}
+          title={t.loadsheet.title}
+          actions={
+            data.activeBillsCount > 0 ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  loading={pdfAction === "open"}
+                  disabled={pdfAction !== null && pdfAction !== "open"}
+                  onClick={() => void handlePrintPdf()}
+                >
+                  <Printer size={16} />
+                  {t.loadsheet.printButton}
+                </Button>
+                <Button
+                  type="button"
+                  size="md"
+                  loading={pdfAction === "download"}
+                  disabled={pdfAction !== null && pdfAction !== "download"}
+                  onClick={() => void handleDownloadPdf()}
+                >
+                  <Download size={16} />
+                  {t.loadsheet.downloadPdf}
+                </Button>
+              </>
+            ) : undefined
+          }
+        />
+      }
+    >
+      {data.activeBillsCount === 0 ? (
+        <Card.Root variant="outline" maxW="lg" w="full" mx="auto">
+          <Card.Body>
+            <Stack gap="4" align="flex-start">
+              <Stack gap="1">
+                <Heading as="h2" size="md">
+                  {t.loadsheet.noBillsSelectedTitle}
+                </Heading>
+                <Text textStyle="sm" color="fg.muted">
+                  {t.loadsheet.noBillsSelectedDesc}
+                </Text>
+              </Stack>
+              <Button asChild size="sm">
+                <NextLink href="/dashboard/bills">
+                  {t.loadsheet.backToBills}
+                </NextLink>
+              </Button>
+            </Stack>
+          </Card.Body>
+        </Card.Root>
+      ) : (
+        <LoadsheetSheet model={model} />
+      )}
+    </PageShell>
   );
 }

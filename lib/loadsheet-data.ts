@@ -29,7 +29,6 @@ export interface LoadsheetMarketOption {
   id: string;
   name: string;
   nameBn: string | null;
-  isActive: boolean;
 }
 
 export interface LoadsheetPackOption {
@@ -120,18 +119,16 @@ export async function getLoadsheetData(input: {
         id: markets.id,
         name: markets.name,
         nameBn: markets.nameBn,
-        isActive: markets.isActive,
       })
       .from(markets)
       .where(eq(markets.isSoftDeleted, false))
-      .orderBy(desc(markets.isActive), asc(markets.name)),
+      .orderBy(asc(markets.name)),
   ]);
 
   const mappedMarkets: LoadsheetMarketOption[] = marketRows.map((row) => ({
     id: row.id,
     name: row.name,
     nameBn: row.nameBn ?? null,
-    isActive: row.isActive,
   }));
 
   const emptyResult = (): LoadsheetData => ({
@@ -236,12 +233,7 @@ export async function getLoadsheetData(input: {
             quantityInBase: productPackUnits.quantityInBase,
           })
           .from(productPackUnits)
-          .where(
-            and(
-              inArray(productPackUnits.productId, productIds),
-              eq(productPackUnits.isActive, true),
-            ),
-          )
+          .where(inArray(productPackUnits.productId, productIds))
       : [];
 
   const packsByProduct = new Map<string, LoadsheetPackOption[]>();

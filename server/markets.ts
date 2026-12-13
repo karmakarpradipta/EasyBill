@@ -31,11 +31,6 @@ const updateMarketSchema = marketFieldsSchema.extend({
   id: z.string().uuid("Invalid market ID."),
 });
 
-const setMarketActiveSchema = z.object({
-  id: z.string().uuid("Invalid market ID."),
-  isActive: z.boolean(),
-});
-
 const deleteMarketSchema = z.object({
   id: z.string().uuid("Invalid market ID."),
 });
@@ -116,35 +111,6 @@ export async function updateMarket(input: {
     }
     return { success: false, message: "Could not update market." };
   }
-}
-
-export async function setMarketActive(input: {
-  id: string;
-  isActive: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session) return { success: false, message: "Unauthorized" };
-
-  const parsed = setMarketActiveSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? "Invalid request.",
-    };
-  }
-
-  const updated = await db
-    .update(markets)
-    .set({ isActive: parsed.data.isActive })
-    .where(eq(markets.id, parsed.data.id))
-    .returning({ id: markets.id });
-
-  if (updated.length === 0) {
-    return { success: false, message: "Market not found." };
-  }
-
-  revalidatePath("/dashboard/markets");
-  return { success: true };
 }
 
 export async function deleteMarket(id: string): Promise<ActionResult> {

@@ -2,12 +2,12 @@ import { Suspense } from "react";
 import NextLink from "next/link";
 import {
   Button,
-  Heading,
   Separator,
   Skeleton,
   Stack,
   Text,
 } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getOrCreateBusinessProfile } from "@/lib/business-profile";
 import { getMessages } from "@/lib/i18n";
 import { requireSession } from "@/lib/session";
@@ -22,12 +22,7 @@ async function SettingsContent() {
   const t = getMessages(session.user.language);
 
   return (
-    <Stack gap="12" w="full">
-      <Stack gap="1">
-        <Heading as="h1" size="2xl">
-          {t.settings.title}
-        </Heading>
-      </Stack>
+    <PageShell header={<PageHeader title={t.settings.title} />} gap="12">
 
       <PageSection
         title={t.settings.appearanceTitle}
@@ -87,7 +82,7 @@ async function SettingsContent() {
           </Button>
         </Stack>
       </PageSection>
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -95,7 +90,7 @@ export default function SettingsPage() {
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="24" w="full" />
           <Separator />

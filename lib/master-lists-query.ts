@@ -24,13 +24,12 @@ import {
 import { formatDate, type Language } from "@/lib/i18n";
 import { UUID_REGEX } from "@/lib/loadsheet-data";
 import {
-  activeNameCursorSchema,
-  buildActiveNameCursorClause,
+  nameCursorSchema,
+  buildNameCursorClause,
   buildTokenSearchClause,
   decodeCursorPayload,
   encodeCursorPayload,
   INFINITE_PAGE_SIZE,
-  type ListStatusFilter,
 } from "@/lib/pagination";
 import type {
   PackUnitRow,
@@ -41,7 +40,6 @@ export interface MarketOption {
   id: string;
   name: string;
   nameBn: string | null;
-  isActive: boolean;
 }
 
 export interface CustomerRow {
@@ -49,13 +47,11 @@ export interface CustomerRow {
   marketId: string;
   marketName: string;
   marketNameBn: string | null;
-  marketIsActive: boolean;
   name: string;
   nameBn: string | null;
   phone: string | null;
   email: string | null;
   address: string | null;
-  isActive: boolean;
   isInUse: boolean;
   activeBillCount: number;
 }
@@ -66,12 +62,10 @@ export interface UnitOption {
   nameBn: string | null;
   symbol: string | null;
   allowDecimal: boolean;
-  isActive: boolean;
 }
 
 export interface ProductRow extends ProductWithPacks {
   baseUnitId: string;
-  isActive: boolean;
   isInUse: boolean;
 }
 
@@ -79,7 +73,6 @@ export interface MarketRow {
   id: string;
   name: string;
   nameBn: string | null;
-  isActive: boolean;
   createdLabel: string;
   isInUse: boolean;
   activeCustomerCount: number;
@@ -92,7 +85,6 @@ export interface UnitRow {
   nameBn: string | null;
   symbol: string | null;
   allowDecimal: boolean;
-  isActive: boolean;
   productCount: number;
 }
 
@@ -143,29 +135,26 @@ export async function getCustomerFilterMarkets(): Promise<MarketOption[]> {
       id: markets.id,
       name: markets.name,
       nameBn: markets.nameBn,
-      isActive: markets.isActive,
     })
     .from(markets)
     .where(eq(markets.isSoftDeleted, false))
-    .orderBy(desc(markets.isActive), asc(markets.name));
+    .orderBy(asc(markets.name));
 
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     nameBn: row.nameBn ?? null,
-    isActive: row.isActive,
   }));
 }
 
 export async function queryCustomersPage(input: {
   q: string;
-  status: ListStatusFilter;
   marketId: string;
   cursor?: string | null;
   limit?: number;
 }): Promise<InfinitePageResult<CustomerRow>> {
   const limit = clampLimit(input.limit);
-  const parsedCursor = decodeCursorPayload(input.cursor, activeNameCursorSchema);
+  const parsedCursor = decodeCursorPayload(input.cursor, nameCursorSchema);
 
   const filters: SQL[] = [
     eq(customers.isSoftDeleted, false),
@@ -180,16 +169,10 @@ export async function queryCustomersPage(input: {
     markets.nameBn,
   ]);
   if (searchClause) filters.push(searchClause);
-  if (input.status === "active") {
-    filters.push(eq(customers.isActive, true));
-  } else if (input.status === "archived") {
-    filters.push(eq(customers.isActive, false));
-  }
   if (input.marketId) {
     filters.push(eq(customers.marketId, input.marketId));
   }
-  const cursorClause = buildActiveNameCursorClause(
-    customers.isActive,
+  const cursorClause = buildNameCursorClause(
     customers.name,
     customers.id,
     parsedCursor,
@@ -202,26 +185,23 @@ export async function queryCustomersPage(input: {
       marketId: customers.marketId,
       marketName: markets.name,
       marketNameBn: markets.nameBn,
-      marketIsActive: markets.isActive,
       name: customers.name,
       nameBn: customers.nameBn,
       phone: customers.phone,
       email: customers.email,
       address: customers.address,
-      isActive: customers.isActive,
       activeBillCount: sql<number>`(select count(*)::int from ${bills} where ${bills.customerId} = ${customers.id} and ${bills.isSoftDeleted} = false)`,
     })
     .from(customers)
     .innerJoin(markets, eq(customers.marketId, markets.id))
     .where(and(...filters))
-    .orderBy(desc(customers.isActive), asc(customers.name), asc(customers.id))
+    .orderBy(asc(customers.name), asc(customers.id))
     .limit(limit + 1);
 
   const { pageRows, nextCursor, hasMore } = sliceCursorPage(
     rows,
     limit,
     (last) => ({
-      isActive: last.isActive,
       name: last.name,
       id: last.id,
     }),
@@ -233,13 +213,11 @@ export async function queryCustomersPage(input: {
       marketId: row.marketId,
       marketName: row.marketName,
       marketNameBn: row.marketNameBn ?? null,
-      marketIsActive: row.marketIsActive,
       name: row.name,
       nameBn: row.nameBn ?? null,
       phone: row.phone ?? null,
       email: row.email ?? null,
       address: row.address ?? null,
-      isActive: row.isActive,
       isInUse: Number(row.activeBillCount ?? 0) > 0,
       activeBillCount: Number(row.activeBillCount ?? 0),
     })),
@@ -256,11 +234,10 @@ export async function getProductFormUnits(): Promise<UnitOption[]> {
       nameBn: units.nameBn,
       symbol: units.symbol,
       allowDecimal: units.allowDecimal,
-      isActive: units.isActive,
     })
     .from(units)
     .where(eq(units.isSoftDeleted, false))
-    .orderBy(desc(units.isActive), asc(units.name));
+    .orderBy(asc(units.name));
 
   return rows.map((row) => ({
     id: row.id,
@@ -268,18 +245,16 @@ export async function getProductFormUnits(): Promise<UnitOption[]> {
     nameBn: row.nameBn ?? null,
     symbol: row.symbol ?? null,
     allowDecimal: row.allowDecimal,
-    isActive: row.isActive,
   }));
 }
 
 export async function queryProductsPage(input: {
   q: string;
-  status: ListStatusFilter;
   cursor?: string | null;
   limit?: number;
 }): Promise<InfinitePageResult<ProductRow>> {
   const limit = clampLimit(input.limit);
-  const parsedCursor = decodeCursorPayload(input.cursor, activeNameCursorSchema);
+  const parsedCursor = decodeCursorPayload(input.cursor, nameCursorSchema);
 
   const filters: SQL[] = [
     eq(products.isSoftDeleted, false),
@@ -293,13 +268,7 @@ export async function queryProductsPage(input: {
     units.symbol,
   ]);
   if (searchClause) filters.push(searchClause);
-  if (input.status === "active") {
-    filters.push(eq(products.isActive, true));
-  } else if (input.status === "archived") {
-    filters.push(eq(products.isActive, false));
-  }
-  const cursorClause = buildActiveNameCursorClause(
-    products.isActive,
+  const cursorClause = buildNameCursorClause(
     products.name,
     products.id,
     parsedCursor,
@@ -317,20 +286,18 @@ export async function queryProductsPage(input: {
       baseUnitSymbol: units.symbol,
       baseUnitAllowDecimal: units.allowDecimal,
       defaultRate: products.defaultRate,
-      isActive: products.isActive,
       inUse: sql<boolean>`exists(select 1 from ${billItems} where ${billItems.productId} = ${products.id})`,
     })
     .from(products)
     .innerJoin(units, eq(products.baseUnitId, units.id))
     .where(and(...filters))
-    .orderBy(desc(products.isActive), asc(products.name), asc(products.id))
+    .orderBy(asc(products.name), asc(products.id))
     .limit(limit + 1);
 
   const { pageRows, nextCursor, hasMore } = sliceCursorPage(
     rows,
     limit,
     (last) => ({
-      isActive: last.isActive,
       name: last.name,
       id: last.id,
     }),
@@ -347,12 +314,10 @@ export async function queryProductsPage(input: {
             nameBn: productPackUnits.nameBn,
             quantityInBase: productPackUnits.quantityInBase,
             rate: productPackUnits.rate,
-            isActive: productPackUnits.isActive,
-            inUse: sql<boolean>`exists(select 1 from ${billItems} where ${billItems.packUnitId} = ${productPackUnits.id})`,
           })
           .from(productPackUnits)
           .where(inArray(productPackUnits.productId, productIds))
-          .orderBy(desc(productPackUnits.isActive), asc(productPackUnits.name))
+          .orderBy(asc(productPackUnits.name))
       : [];
 
   const packsByProduct = new Map<string, PackUnitRow[]>();
@@ -365,8 +330,6 @@ export async function queryProductsPage(input: {
       nameBn: pack.nameBn ?? null,
       quantityInBase: pack.quantityInBase,
       rate: pack.rate,
-      isActive: pack.isActive,
-      isInUse: Boolean(pack.inUse),
     });
     packsByProduct.set(pack.productId, list);
   }
@@ -382,7 +345,6 @@ export async function queryProductsPage(input: {
       baseUnitSymbol: row.baseUnitSymbol ?? null,
       baseUnitAllowDecimal: row.baseUnitAllowDecimal,
       defaultRate: row.defaultRate,
-      isActive: row.isActive,
       isInUse: Boolean(row.inUse),
       packUnits: packsByProduct.get(row.id) ?? [],
     })),
@@ -393,13 +355,12 @@ export async function queryProductsPage(input: {
 
 export async function queryMarketsPage(input: {
   q: string;
-  status: ListStatusFilter;
   cursor?: string | null;
   limit?: number;
   lang: Language;
 }): Promise<InfinitePageResult<MarketRow>> {
   const limit = clampLimit(input.limit);
-  const parsedCursor = decodeCursorPayload(input.cursor, activeNameCursorSchema);
+  const parsedCursor = decodeCursorPayload(input.cursor, nameCursorSchema);
 
   const filters: SQL[] = [eq(markets.isSoftDeleted, false)];
   const searchClause = buildTokenSearchClause(input.q, [
@@ -407,13 +368,7 @@ export async function queryMarketsPage(input: {
     markets.nameBn,
   ]);
   if (searchClause) filters.push(searchClause);
-  if (input.status === "active") {
-    filters.push(eq(markets.isActive, true));
-  } else if (input.status === "archived") {
-    filters.push(eq(markets.isActive, false));
-  }
-  const cursorClause = buildActiveNameCursorClause(
-    markets.isActive,
+  const cursorClause = buildNameCursorClause(
     markets.name,
     markets.id,
     parsedCursor,
@@ -425,21 +380,19 @@ export async function queryMarketsPage(input: {
       id: markets.id,
       name: markets.name,
       nameBn: markets.nameBn,
-      isActive: markets.isActive,
       createdAt: markets.createdAt,
       activeCustomerCount: sql<number>`(select count(*)::int from ${customers} where ${customers.marketId} = ${markets.id} and ${customers.isSoftDeleted} = false)`,
       activeBillCount: sql<number>`(select count(*)::int from ${bills} where ${bills.marketId} = ${markets.id} and ${bills.isSoftDeleted} = false)`,
     })
     .from(markets)
     .where(and(...filters))
-    .orderBy(desc(markets.isActive), asc(markets.name), asc(markets.id))
+    .orderBy(asc(markets.name), asc(markets.id))
     .limit(limit + 1);
 
   const { pageRows, nextCursor, hasMore } = sliceCursorPage(
     rows,
     limit,
     (last) => ({
-      isActive: last.isActive,
       name: last.name,
       id: last.id,
     }),
@@ -450,7 +403,6 @@ export async function queryMarketsPage(input: {
       id: row.id,
       name: row.name,
       nameBn: row.nameBn ?? null,
-      isActive: row.isActive,
       createdLabel: formatDate(row.createdAt, input.lang),
       isInUse:
         Number(row.activeCustomerCount ?? 0) > 0 ||
@@ -465,12 +417,11 @@ export async function queryMarketsPage(input: {
 
 export async function queryUnitsPage(input: {
   q: string;
-  status: ListStatusFilter;
   cursor?: string | null;
   limit?: number;
 }): Promise<InfinitePageResult<UnitRow>> {
   const limit = clampLimit(input.limit);
-  const parsedCursor = decodeCursorPayload(input.cursor, activeNameCursorSchema);
+  const parsedCursor = decodeCursorPayload(input.cursor, nameCursorSchema);
 
   const filters: SQL[] = [eq(units.isSoftDeleted, false)];
   const searchClause = buildTokenSearchClause(input.q, [
@@ -479,13 +430,7 @@ export async function queryUnitsPage(input: {
     units.symbol,
   ]);
   if (searchClause) filters.push(searchClause);
-  if (input.status === "active") {
-    filters.push(eq(units.isActive, true));
-  } else if (input.status === "archived") {
-    filters.push(eq(units.isActive, false));
-  }
-  const cursorClause = buildActiveNameCursorClause(
-    units.isActive,
+  const cursorClause = buildNameCursorClause(
     units.name,
     units.id,
     parsedCursor,
@@ -499,19 +444,17 @@ export async function queryUnitsPage(input: {
       symbol: units.symbol,
       nameBn: units.nameBn,
       allowDecimal: units.allowDecimal,
-      isActive: units.isActive,
       productCount: sql<number>`(select count(*)::int from ${products} where ${products.baseUnitId} = ${units.id} and ${products.isSoftDeleted} = false)`,
     })
     .from(units)
     .where(and(...filters))
-    .orderBy(desc(units.isActive), asc(units.name), asc(units.id))
+    .orderBy(asc(units.name), asc(units.id))
     .limit(limit + 1);
 
   const { pageRows, nextCursor, hasMore } = sliceCursorPage(
     rows,
     limit,
     (last) => ({
-      isActive: last.isActive,
       name: last.name,
       id: last.id,
     }),
@@ -524,7 +467,6 @@ export async function queryUnitsPage(input: {
       symbol: row.symbol ?? null,
       nameBn: row.nameBn ?? null,
       allowDecimal: row.allowDecimal,
-      isActive: row.isActive,
       productCount: Number(row.productCount ?? 0),
     })),
     nextCursor,

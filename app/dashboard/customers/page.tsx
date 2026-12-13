@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { Heading, Skeleton, Stack } from "@chakra-ui/react";
+import { Skeleton, Stack } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getMessages } from "@/lib/i18n";
 import {
   getCustomerFilterMarkets,
@@ -20,34 +21,28 @@ async function CustomersContent({
     searchParamsPromise,
   ]);
   const t = getMessages(session.user.language);
-  const { q, status } = parseListSearchParams(rawParams);
+  const { q } = parseListSearchParams(rawParams);
   const selectedMarketId = parseMarketFilterParam(rawParams.market);
 
   const [pageData, marketOptions] = await Promise.all([
     queryCustomersPage({
       q,
-      status,
       marketId: selectedMarketId,
     }),
     getCustomerFilterMarkets(),
   ]);
 
   return (
-    <Stack gap="6" w="full">
-      <Heading as="h1" size="2xl">
-        {t.customers.title}
-      </Heading>
-
+    <PageShell header={<PageHeader title={t.customers.title} />}>
       <CustomersManager
         initialCustomers={pageData.items}
         initialNextCursor={pageData.nextCursor}
         initialHasMore={pageData.hasMore}
         markets={marketOptions}
         query={q}
-        status={status}
         selectedMarketId={selectedMarketId}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -59,7 +54,7 @@ export default function CustomersPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="64" w="full" />
         </Stack>

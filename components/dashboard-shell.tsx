@@ -220,13 +220,11 @@ export function DashboardShell({
   }
 
   return (
-    <Flex minH="100svh" direction={{ base: "column", md: "row" }}>
+    <Flex h="100svh" overflow="hidden" direction={{ base: "column", md: "row" }}>
       <Box
         as="aside"
         display={{ base: "none", md: "block" }}
-        position="sticky"
-        top="0"
-        h="100svh"
+        h="full"
         overflowY="auto"
         overflowX="hidden"
         w={collapsed ? "16" : "72"}
@@ -247,6 +245,7 @@ export function DashboardShell({
       <Flex
         as="header"
         display={{ base: "flex", md: "none" }}
+        flexShrink={0}
         align="center"
         justify="space-between"
         borderBottomWidth="1px"
@@ -307,7 +306,14 @@ export function DashboardShell({
         <UserMenu user={user} placement="bottom-end" showDetails={false} />
       </Flex>
 
-      <Box as="main" flex="1" minW="0" p={{ base: 4, md: 8 }} bg="bg.subtle">
+      <Box
+        as="main"
+        flex="1"
+        minW="0"
+        minH="0"
+        overflowY="auto"
+        bg="bg.subtle"
+      >
         {children}
       </Box>
     </Flex>

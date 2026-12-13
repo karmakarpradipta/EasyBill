@@ -9,20 +9,15 @@ import {
   IconButton,
   Input,
   InputGroup,
-  SegmentGroup,
   Spinner,
 } from "@chakra-ui/react";
 import { Plus, Search, X } from "lucide-react";
-import type { ListStatusFilter } from "@/lib/pagination";
 import { useLanguage } from "@/components/language-provider";
 
 const SEARCH_DEBOUNCE_MS = 400;
 
 export function ListToolbar({
   initialQuery,
-  status,
-  showStatusFilter = true,
-  statusLabels,
   extraFilters,
   hasExtraFilters = false,
   extraParamKeysToClear,
@@ -34,9 +29,6 @@ export function ListToolbar({
   rightActions,
 }: {
   initialQuery: string;
-  status?: ListStatusFilter;
-  showStatusFilter?: boolean;
-  statusLabels?: { all: string; active: string; archived: string };
   extraFilters?: React.ReactNode;
   hasExtraFilters?: boolean;
   extraParamKeysToClear?: string[];
@@ -109,7 +101,6 @@ export function ListToolbar({
 
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
-    params.delete("status");
     params.delete("page");
     for (const key of extraParamKeysToClear ?? []) {
       params.delete(key);
@@ -121,26 +112,7 @@ export function ListToolbar({
     });
   }
 
-  const hasActiveFilters =
-    initialQuery.length > 0 ||
-    (showStatusFilter && !!status && status !== "all") ||
-    hasExtraFilters;
-
-  function updateStatus(nextStatus: ListStatusFilter) {
-    clearPendingTimer();
-    const params = new URLSearchParams(searchParams.toString());
-    if (nextStatus === "all") {
-      params.delete("status");
-    } else {
-      params.set("status", nextStatus);
-    }
-    params.delete("page");
-    const qs = params.toString();
-
-    startTransition(() => {
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
-    });
-  }
+  const hasActiveFilters = initialQuery.length > 0 || hasExtraFilters;
 
   return (
     <HStack justify="space-between" gap="4" wrap="wrap">
@@ -201,37 +173,6 @@ export function ListToolbar({
         </Box>
 
         {extraFilters}
-
-        {showStatusFilter && status && (
-          <SegmentGroup.Root
-            size="lg"
-            value={status}
-            onValueChange={(details) => {
-              if (
-                details.value === "all" ||
-                details.value === "active" ||
-                details.value === "archived"
-              ) {
-                updateStatus(details.value);
-              }
-            }}
-          >
-            <SegmentGroup.Indicator />
-            <SegmentGroup.Items
-              items={[
-                { value: "all", label: statusLabels?.all ?? t.common.filterAll },
-                {
-                  value: "active",
-                  label: statusLabels?.active ?? t.common.filterActive,
-                },
-                {
-                  value: "archived",
-                  label: statusLabels?.archived ?? t.common.filterArchived,
-                },
-              ]}
-            />
-          </SegmentGroup.Root>
-        )}
 
         {hasActiveFilters && (
           <Button

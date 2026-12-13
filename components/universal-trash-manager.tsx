@@ -10,7 +10,6 @@ import {
   Button,
   Checkmark,
   CloseButton,
-  Heading,
   Highlight,
   HStack,
   IconButton,
@@ -55,6 +54,7 @@ import type {
   TrashTypeFilter,
 } from "@/lib/trash";
 import { useLanguage } from "@/components/language-provider";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RangeDatePicker } from "@/components/ui/date-picker";
 import { ListToolbar } from "@/components/ui/list-toolbar";
@@ -683,33 +683,31 @@ export function UniversalTrashManager({
     checkedValue.length > 0 && !isAllSelected && allLeafKeysInView.length > 0;
 
   return (
-    <Stack
-      gap="6"
-      w="full"
+    <PageShell
       pb={selectedTopNodes.length > 0 ? "20" : undefined}
+      header={
+        <PageHeader
+          title={t.trash.title}
+          actions={
+            totalCount > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                colorPalette="red"
+                size="lg"
+                onClick={() => setConfirmState({ kind: "empty-trash" })}
+              >
+                <Trash2 size={16} />
+                {t.trash.emptyTrashButton}
+              </Button>
+            ) : undefined
+          }
+        />
+      }
     >
-      <HStack justify="space-between" align="center" wrap="wrap" gap="4">
-        <Heading as="h1" size="2xl">
-          {t.trash.title}
-        </Heading>
-
-        {totalCount > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            colorPalette="red"
-            size="lg"
-            onClick={() => setConfirmState({ kind: "empty-trash" })}
-          >
-            <Trash2 size={16} />
-            {t.trash.emptyTrashButton}
-          </Button>
-        )}
-      </HStack>
 
       <ListToolbar
         initialQuery={query}
-        showStatusFilter={false}
         hasExtraFilters={
           typeFilter !== "all" || fromDate.length > 0 || toDate.length > 0
         }
@@ -1070,6 +1068,6 @@ export function UniversalTrashManager({
         loading={isMutating}
         onConfirm={() => void handleConfirmModal()}
       />
-    </Stack>
+    </PageShell>
   );
 }

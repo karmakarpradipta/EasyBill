@@ -1,4 +1,5 @@
 import { Font } from "@react-pdf/renderer";
+import { hyphenatePdfWord } from "@/lib/bill-cash-memo";
 
 let fontsRegistered = false;
 
@@ -44,8 +45,7 @@ export function registerPdfFonts(): void {
     ],
   });
 
-  // Disable automatic mid-word hyphenation across mixed English/Bengali product names.
-  Font.registerHyphenationCallback((word) => [word]);
+  Font.registerHyphenationCallback(hyphenatePdfWord);
 
   fontsRegistered = true;
 }

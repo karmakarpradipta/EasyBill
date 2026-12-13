@@ -192,7 +192,6 @@ export const units = pgTable(
     symbol: text("symbol"), // "ltr"
     // Properties
     allowDecimal: boolean("allow_decimal").default(false).notNull(), // kg/ltr yes, piece no
-    isActive: boolean("is_active").default(true).notNull(),
     ...softDeleteFields,
     ...timestamps,
   },
@@ -221,7 +220,6 @@ export const products = pgTable(
       .references(() => units.id, { onDelete: "restrict" }),
     // Default rate per ONE base unit
     defaultRate: money("default_rate").default("0").notNull(),
-    isActive: boolean("is_active").default(true).notNull(), // archive instead of delete
     ...softDeleteFields,
     ...timestamps,
   },
@@ -251,7 +249,6 @@ export const productPackUnits = pgTable(
     quantityInBase: qty("quantity_in_base").notNull(), // 12 (base units per pack)
     // Rate for one pack. Prefill in the UI as quantityInBase * product.defaultRate.
     rate: money("rate").notNull(),
-    isActive: boolean("is_active").default(true).notNull(),
     ...timestamps,
   },
   (table) => [
@@ -275,7 +272,6 @@ export const markets = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     nameBn: text("name_bn"),
-    isActive: boolean("is_active").default(true).notNull(),
     ...softDeleteFields,
     ...timestamps,
   },
@@ -301,7 +297,6 @@ export const customers = pgTable(
     phone: text("phone"),
     email: text("email"),
     address: text("address"), // single free-text box
-    isActive: boolean("is_active").default(true).notNull(),
     ...softDeleteFields,
     ...timestamps,
   },

@@ -7,7 +7,6 @@ import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Dialog,
@@ -22,11 +21,10 @@ import {
   Text,
   Textarea,
 } from "@chakra-ui/react";
-import { Pin, PinOff, SearchX, SquarePen, Trash2, X } from "lucide-react";
+import { SearchX, SquarePen, Trash2, X } from "lucide-react";
 import {
   createCustomer,
   deleteCustomer,
-  setCustomerActive,
   updateCustomer,
 } from "@/server/customers";
 import {
@@ -34,7 +32,6 @@ import {
   getAlternateNameKeyword,
   getLocalizedName,
 } from "@/lib/i18n";
-import type { ListStatusFilter } from "@/lib/pagination";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -68,7 +65,6 @@ export function CustomersManager({
   initialHasMore,
   markets,
   query,
-  status,
   selectedMarketId,
 }: {
   initialCustomers: CustomerRow[];
@@ -76,7 +72,6 @@ export function CustomersManager({
   initialHasMore: boolean;
   markets: MarketOption[];
   query: string;
-  status: ListStatusFilter;
   selectedMarketId: string;
 }) {
   const router = useRouter();
@@ -85,7 +80,7 @@ export function CustomersManager({
   const { language, t } = useLanguage();
   const [, startTransition] = useTransition();
 
-  const filterKey = `${query}|${status}|${selectedMarketId}`;
+  const filterKey = `${query}|${selectedMarketId}`;
   const {
     items: loadedCustomers,
     hasMore,
@@ -100,7 +95,6 @@ export function CustomersManager({
     apiPath: "/api/customers",
     queryParams: {
       q: query,
-      status: status === "all" ? "" : status,
       market: selectedMarketId,
     },
   });
@@ -110,30 +104,11 @@ export function CustomersManager({
     null,
   );
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [customerToDelete, setCustomerToDelete] = useState<CustomerRow | null>(
     null,
   );
   const [isDeleting, setIsDeleting] = useState(false);
   const dialogContentRef = useRef<HTMLDivElement | null>(null);
-
-  const activeMarkets = useMemo(
-    () => markets.filter((item) => item.isActive),
-    [markets],
-  );
-
-  const selectableMarkets = useMemo(() => {
-    if (!editingCustomer) return activeMarkets;
-    const hasCurrent = activeMarkets.some(
-      (item) => item.id === editingCustomer.marketId,
-    );
-    if (hasCurrent) return activeMarkets;
-
-    const currentArchived = markets.find(
-      (item) => item.id === editingCustomer.marketId,
-    );
-    return currentArchived ? [currentArchived, ...activeMarkets] : activeMarkets;
-  }, [activeMarkets, editingCustomer, markets]);
 
   const schema = useMemo(
     () =>
@@ -168,7 +143,7 @@ export function CustomersManager({
   } = useForm<CustomerFormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      marketId: activeMarkets[0]?.id ?? "",
+      marketId: markets[0]?.id ?? "",
       name: "",
       nameBn: "",
       phone: "",
@@ -196,7 +171,7 @@ export function CustomersManager({
     setEditingCustomer(null);
     setFormError(null);
     reset({
-      marketId: selectedMarketId || activeMarkets[0]?.id || "",
+      marketId: selectedMarketId || markets[0]?.id || "",
       name: "",
       nameBn: "",
       phone: "",
@@ -256,32 +231,6 @@ export function CustomersManager({
     router.refresh();
   }
 
-  async function handleToggleActive(item: CustomerRow) {
-    setTogglingId(item.id);
-    const result = await setCustomerActive({
-      id: item.id,
-      isActive: !item.isActive,
-    });
-    setTogglingId(null);
-
-    if (!result.success) {
-      toaster.create({
-        title: t.customers.statusFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: item.isActive
-        ? t.customers.archivedToast
-        : t.customers.restoredToast,
-      type: "success",
-    });
-    router.refresh();
-  }
-
   async function handleConfirmDelete() {
     if (!customerToDelete) return;
     setIsDeleting(true);
@@ -305,9 +254,8 @@ export function CustomersManager({
     router.refresh();
   }
 
-  const hasFilters =
-    query.length > 0 || status !== "all" || selectedMarketId.length > 0;
-  const hasNoSelectableMarkets = selectableMarkets.length === 0;
+  const hasFilters = query.length > 0 || selectedMarketId.length > 0;
+  const hasNoSelectableMarkets = markets.length === 0;
 
   const filterMarketItems = useMemo<SearchableComboboxItem[]>(
     () =>
@@ -319,9 +267,7 @@ export function CustomersManager({
         );
         return {
           value: market.id,
-          label: market.isActive
-            ? displayName
-            : `${displayName} (${t.common.statusArchived})`,
+          label: displayName,
           keywords: getAlternateNameKeyword(
             market.name,
             market.nameBn,
@@ -329,42 +275,15 @@ export function CustomersManager({
           ),
         };
       }),
-    [language, markets, t.common.statusArchived],
+    [language, markets],
   );
 
-  const selectableMarketItems = useMemo<SearchableComboboxItem[]>(
-    () =>
-      selectableMarkets.map((market) => {
-        const displayName = getLocalizedName(
-          market.name,
-          market.nameBn,
-          language,
-        );
-        return {
-          value: market.id,
-          label: market.isActive
-            ? displayName
-            : `${displayName} (${t.common.statusArchived})`,
-          keywords: getAlternateNameKeyword(
-            market.name,
-            market.nameBn,
-            language,
-          ),
-        };
-      }),
-    [language, selectableMarkets, t.common.statusArchived],
-  );
+  const selectableMarketItems = filterMarketItems;
 
   return (
     <Stack gap="6">
       <ListToolbar
         initialQuery={query}
-        status={status}
-        statusLabels={{
-          all: t.common.filterAll,
-          active: t.common.filterActive,
-          archived: t.customers.filterDeactive,
-        }}
         hasExtraFilters={selectedMarketId.length > 0}
         extraParamKeysToClear={["market"]}
         extraFilters={
@@ -404,7 +323,6 @@ export function CustomersManager({
                 <Table.ColumnHeader>{t.customers.colMarket}</Table.ColumnHeader>
                 <Table.ColumnHeader>{t.customers.colPhone}</Table.ColumnHeader>
                 <Table.ColumnHeader>{t.customers.colAddress}</Table.ColumnHeader>
-                <Table.ColumnHeader>{t.common.status}</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="end">
                   {t.common.actions}
                 </Table.ColumnHeader>
@@ -413,7 +331,7 @@ export function CustomersManager({
             <Table.Body>
               {loadedCustomers.length === 0 ? (
                 <TableEmptyRow
-                  colSpan={6}
+                  colSpan={5}
                   icon={hasFilters ? <SearchX /> : undefined}
                   message={
                     hasFilters
@@ -437,20 +355,13 @@ export function CustomersManager({
                       </Stack>
                     </Table.Cell>
                     <Table.Cell>
-                      <HStack gap="2">
-                        <Text textStyle="lg" color="fg.muted">
-                          {getLocalizedName(
-                            item.marketName,
-                            item.marketNameBn,
-                            language,
-                          )}
-                        </Text>
-                        {!item.marketIsActive && (
-                          <Badge colorPalette="red" size="lg">
-                            {t.common.statusArchived}
-                          </Badge>
+                      <Text textStyle="lg" color="fg.muted">
+                        {getLocalizedName(
+                          item.marketName,
+                          item.marketNameBn,
+                          language,
                         )}
-                      </HStack>
+                      </Text>
                     </Table.Cell>
                     <Table.Cell>
                       <Text textStyle="lg" color="fg.muted">
@@ -461,16 +372,6 @@ export function CustomersManager({
                       <Text textStyle="lg" color="fg.muted" lineClamp={2}>
                         {item.address || "—"}
                       </Text>
-                    </Table.Cell>
-                    <Table.Cell>
-                      <Badge
-                        colorPalette={item.isActive ? "green" : "red"}
-                        size="lg"
-                      >
-                        {item.isActive
-                          ? t.common.statusActive
-                          : t.common.statusArchived}
-                      </Badge>
                     </Table.Cell>
                     <Table.Cell textAlign="end">
                       <HStack justify="flex-end" gap="1">
@@ -484,28 +385,6 @@ export function CustomersManager({
                             onClick={() => openEditModal(item)}
                           >
                             <SquarePen size={16} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip
-                          content={
-                            item.isActive ? t.common.archive : t.common.restore
-                          }
-                        >
-                          <IconButton
-                            type="button"
-                            variant="ghost"
-                            size="md"
-                            aria-label={
-                              item.isActive ? t.common.archive : t.common.restore
-                            }
-                            loading={togglingId === item.id}
-                            onClick={() => handleToggleActive(item)}
-                          >
-                            {item.isActive ? (
-                              <Pin size={16} />
-                            ) : (
-                              <PinOff size={16} />
-                            )}
                           </IconButton>
                         </Tooltip>
                         <Tooltip content={t.common.delete}>

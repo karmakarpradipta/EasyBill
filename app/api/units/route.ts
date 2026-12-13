@@ -4,10 +4,9 @@ import { parseInfiniteLimit, parseListSearchParams } from "@/lib/pagination";
 
 export async function GET(request: Request) {
   return handleInfiniteListGet(request, ({ rawParams, cursor, rawLimit }) => {
-    const { q, status } = parseListSearchParams(rawParams);
+    const { q } = parseListSearchParams(rawParams);
     return queryUnitsPage({
       q,
-      status,
       cursor,
       limit: parseInfiniteLimit(rawLimit),
     });

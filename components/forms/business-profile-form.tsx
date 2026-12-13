@@ -218,9 +218,10 @@ export function BusinessProfileForm({
         billPrefix: z
           .string()
           .trim()
+          .toUpperCase()
           .min(1, t.validation.billPrefixRequired)
-          .max(12, t.validation.billPrefixMax)
-          .regex(/^\S+$/, t.validation.billPrefixNoSpaces),
+          .max(4, t.validation.billPrefixMax)
+          .regex(/^[A-Za-z0-9]+$/, t.validation.billPrefixNoSpaces),
         billLanguage: z.enum(["en", "bn"]),
         logoData: z.string().nullable(),
       }),
@@ -241,8 +242,13 @@ export function BusinessProfileForm({
 
   const watchedLogoData = useWatch({ control, name: "logoData" });
   const watchedPrefix = useWatch({ control, name: "billPrefix" });
-  const previewPrefix = watchedPrefix.trim() || "INV";
-  const exampleBillNumber = `${previewPrefix}${new Date().getUTCFullYear()}1001`;
+  const previewPrefix =
+    watchedPrefix.trim().replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 4) ||
+    "INV";
+  const nowIst = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+  }).format(new Date());
+  const exampleBillNumber = `${previewPrefix}-${nowIst.slice(2, 4)}-${nowIst.slice(5, 7)}-00001`;
 
   async function handleLogoChange(details: FileUploadFileChangeDetails) {
     if (details.rejectedFiles.length > 0) {
@@ -408,9 +414,15 @@ export function BusinessProfileForm({
             <Input
               size="lg"
               type="text"
+              maxLength={4}
               placeholder={t.businessProfile.billPrefixPlaceholder}
               {...register("billPrefix")}
             />
+            <Field.HelperText textStyle="xs">
+              {formatMessage(t.businessProfile.billPrefixHelper, {
+                example: exampleBillNumber,
+              })}
+            </Field.HelperText>
             <Field.ErrorText textStyle="sm">
               {errors.billPrefix?.message}
             </Field.ErrorText>

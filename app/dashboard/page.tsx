@@ -49,19 +49,19 @@ async function DashboardContent() {
     db
       .select({ total: count() })
       .from(customers)
-      .where(and(eq(customers.isActive, true), eq(customers.isSoftDeleted, false))),
+      .where(eq(customers.isSoftDeleted, false)),
     db
       .select({ total: count() })
       .from(products)
-      .where(and(eq(products.isActive, true), eq(products.isSoftDeleted, false))),
+      .where(eq(products.isSoftDeleted, false)),
     db
       .select({ total: count() })
       .from(units)
-      .where(and(eq(units.isActive, true), eq(units.isSoftDeleted, false))),
+      .where(eq(units.isSoftDeleted, false)),
     db
       .select({ total: count() })
       .from(markets)
-      .where(and(eq(markets.isActive, true), eq(markets.isSoftDeleted, false))),
+      .where(eq(markets.isSoftDeleted, false)),
     db
       .select({
         id: bills.id,
@@ -110,7 +110,7 @@ export default function DashboardPage() {
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="10" w="64" />
           <SimpleGrid columns={{ base: 1, sm: 2, xl: 4 }} gap="4">
             <Skeleton h="24" />

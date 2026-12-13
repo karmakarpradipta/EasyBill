@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { Heading, Skeleton, Stack } from "@chakra-ui/react";
+import { Skeleton, Stack } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getMessages } from "@/lib/i18n";
 import { queryUnitsPage } from "@/lib/master-lists-query";
 import { parseListSearchParams } from "@/lib/pagination";
@@ -16,24 +17,19 @@ async function UnitsContent({
     searchParamsPromise,
   ]);
   const t = getMessages(session.user.language);
-  const { q, status } = parseListSearchParams(rawParams);
+  const { q } = parseListSearchParams(rawParams);
 
-  const pageData = await queryUnitsPage({ q, status });
+  const pageData = await queryUnitsPage({ q });
 
   return (
-    <Stack gap="6" w="full">
-      <Heading as="h1" size="2xl">
-        {t.units.title}
-      </Heading>
-
+    <PageShell header={<PageHeader title={t.units.title} />}>
       <UnitsManager
         initialUnits={pageData.items}
         initialNextCursor={pageData.nextCursor}
         initialHasMore={pageData.hasMore}
         query={q}
-        status={status}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -45,7 +41,7 @@ export default function UnitsPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="64" w="full" />
         </Stack>

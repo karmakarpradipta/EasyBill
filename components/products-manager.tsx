@@ -7,7 +7,6 @@ import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   Alert,
-  Badge,
   Button,
   Dialog,
   Field,
@@ -19,11 +18,10 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Archive, ArchiveRestore, Package, SearchX, SquarePen, Trash2, X } from "lucide-react";
+import { Package, SearchX, SquarePen, Trash2, X } from "lucide-react";
 import {
   createProduct,
   deleteProduct,
-  setProductActive,
   updateProduct,
 } from "@/server/products";
 import {
@@ -32,7 +30,6 @@ import {
   getLocalizedName,
 } from "@/lib/i18n";
 import { formatInr, parseDecimalInput } from "@/lib/money";
-import type { ListStatusFilter } from "@/lib/pagination";
 import { useLanguage } from "@/components/language-provider";
 import { ProductPackUnitsDialog } from "@/components/product-pack-units-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -64,19 +61,17 @@ export function ProductsManager({
   initialHasMore,
   units,
   query,
-  status,
 }: {
   initialProducts: ProductRow[];
   initialNextCursor: string | null;
   initialHasMore: boolean;
   units: UnitOption[];
   query: string;
-  status: ListStatusFilter;
 }) {
   const router = useRouter();
   const { language, t } = useLanguage();
 
-  const filterKey = `${query}|${status}`;
+  const filterKey = query;
   const {
     items: loadedProducts,
     hasMore,
@@ -91,14 +86,12 @@ export function ProductsManager({
     apiPath: "/api/products",
     queryParams: {
       q: query,
-      status: status === "all" ? "" : status,
     },
   });
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRow | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [productToDelete, setProductToDelete] = useState<ProductRow | null>(
     null,
   );
@@ -108,27 +101,9 @@ export function ProductsManager({
   );
   const dialogContentRef = useRef<HTMLDivElement | null>(null);
 
-  const activeUnits = useMemo(
-    () => units.filter((item) => item.isActive),
-    [units],
-  );
-
-  const selectableUnits = useMemo(() => {
-    if (!editingProduct) return activeUnits;
-    const hasEditingUnit = activeUnits.some(
-      (item) => item.id === editingProduct.baseUnitId,
-    );
-    if (hasEditingUnit) return activeUnits;
-
-    const currentArchived = units.find(
-      (item) => item.id === editingProduct.baseUnitId,
-    );
-    return currentArchived ? [currentArchived, ...activeUnits] : activeUnits;
-  }, [activeUnits, editingProduct, units]);
-
   const selectableUnitItems = useMemo<SearchableComboboxItem[]>(
     () =>
-      selectableUnits.map((unit) => {
+      units.map((unit) => {
         const displayName = getLocalizedName(unit.name, unit.nameBn, language);
         const altName = getAlternateNameKeyword(
           unit.name,
@@ -138,11 +113,11 @@ export function ProductsManager({
         const keywords = [altName, unit.symbol].filter(Boolean).join(" ") || null;
         return {
           value: unit.id,
-          label: `${unit.symbol ? `${displayName} (${unit.symbol})` : displayName}${!unit.isActive ? ` (${t.common.statusArchived})` : ""}`,
+          label: unit.symbol ? `${displayName} (${unit.symbol})` : displayName,
           keywords,
         };
       }),
-    [language, selectableUnits, t.common.statusArchived],
+    [language, units],
   );
 
   const activePackProduct = useMemo(
@@ -187,7 +162,7 @@ export function ProductsManager({
     defaultValues: {
       name: "",
       nameBn: "",
-      baseUnitId: activeUnits[0]?.id ?? "",
+      baseUnitId: units[0]?.id ?? "",
       defaultRate: "0.00",
     },
   });
@@ -198,7 +173,7 @@ export function ProductsManager({
     reset({
       name: "",
       nameBn: "",
-      baseUnitId: activeUnits[0]?.id ?? "",
+      baseUnitId: units[0]?.id ?? "",
       defaultRate: "0.00",
     });
     setIsFormOpen(true);
@@ -252,32 +227,6 @@ export function ProductsManager({
     router.refresh();
   }
 
-  async function handleToggleActive(item: ProductRow) {
-    setTogglingId(item.id);
-    const result = await setProductActive({
-      id: item.id,
-      isActive: !item.isActive,
-    });
-    setTogglingId(null);
-
-    if (!result.success) {
-      toaster.create({
-        title: t.products.statusFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: item.isActive
-        ? t.products.archivedToast
-        : t.products.restoredToast,
-      type: "success",
-    });
-    router.refresh();
-  }
-
   async function handleConfirmDelete() {
     if (!productToDelete) return;
     setIsDeleting(true);
@@ -301,14 +250,13 @@ export function ProductsManager({
     router.refresh();
   }
 
-  const hasFilters = query.length > 0 || status !== "all";
-  const hasNoSelectableUnits = selectableUnits.length === 0;
+  const hasFilters = query.length > 0;
+  const hasNoSelectableUnits = units.length === 0;
 
   return (
     <Stack gap="6">
       <ListToolbar
         initialQuery={query}
-        status={status}
         searchPlaceholder={t.products.searchPlaceholder}
         createLabel={t.common.create}
         onCreate={openCreateModal}
@@ -329,7 +277,6 @@ export function ProductsManager({
                 <Table.ColumnHeader>
                   {t.products.colPackUnits}
                 </Table.ColumnHeader>
-                <Table.ColumnHeader>{t.common.status}</Table.ColumnHeader>
                 <Table.ColumnHeader textAlign="end">
                   {t.common.actions}
                 </Table.ColumnHeader>
@@ -338,7 +285,7 @@ export function ProductsManager({
             <Table.Body>
               {loadedProducts.length === 0 ? (
                 <TableEmptyRow
-                  colSpan={6}
+                  colSpan={5}
                   icon={hasFilters ? <SearchX /> : undefined}
                   message={
                     hasFilters ? t.products.emptyFiltered : t.products.emptyDefault
@@ -396,16 +343,6 @@ export function ProductsManager({
                           {packButtonLabel}
                         </Button>
                       </Table.Cell>
-                      <Table.Cell>
-                        <Badge
-                          colorPalette={item.isActive ? "green" : "red"}
-                          size="lg"
-                        >
-                          {item.isActive
-                            ? t.common.statusActive
-                            : t.common.statusArchived}
-                        </Badge>
-                      </Table.Cell>
                       <Table.Cell textAlign="end">
                         <HStack justify="flex-end" gap="1">
                           <IconButton
@@ -418,25 +355,6 @@ export function ProductsManager({
                             onClick={() => openEditModal(item)}
                           >
                             <SquarePen size={16} />
-                          </IconButton>
-                          <IconButton
-                            type="button"
-                            variant="ghost"
-                            size="md"
-                            aria-label={
-                              item.isActive ? t.common.archive : t.common.restore
-                            }
-                            title={
-                              item.isActive ? t.common.archive : t.common.restore
-                            }
-                            loading={togglingId === item.id}
-                            onClick={() => handleToggleActive(item)}
-                          >
-                            {item.isActive ? (
-                              <Archive size={16} />
-                            ) : (
-                              <ArchiveRestore size={16} />
-                            )}
                           </IconButton>
                           <IconButton
                             type="button"

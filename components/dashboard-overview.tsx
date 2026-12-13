@@ -18,6 +18,7 @@ import { ArrowRight, Eye, Plus } from "lucide-react";
 import { formatMessage } from "@/lib/i18n";
 import { formatInr } from "@/lib/money";
 import { useLanguage } from "@/components/language-provider";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 
 export interface RecentBillRow {
@@ -73,21 +74,21 @@ export function DashboardOverview({
   ].filter((step) => step.missing);
 
   return (
-    <Stack gap="6" w="full">
-      <HStack justify="space-between" align="center" wrap="wrap" gap="4">
-        <Heading as="h1" size="2xl">
-          {formatMessage(t.dashboard.welcome, { name: data.userName })}
-        </Heading>
-
-        <HStack gap="3" wrap="wrap">
-          <Button asChild size="lg">
-            <NextLink href="/dashboard/bills/new">
-              <Plus size={18} />
-              {t.dashboard.newBill}
-            </NextLink>
-          </Button>
-        </HStack>
-      </HStack>
+    <PageShell
+      header={
+        <PageHeader
+          title={formatMessage(t.dashboard.welcome, { name: data.userName })}
+          actions={
+            <Button asChild size="lg">
+              <NextLink href="/dashboard/bills/new">
+                <Plus size={18} />
+                {t.dashboard.newBill}
+              </NextLink>
+            </Button>
+          }
+        />
+      }
+    >
 
       {missingSteps.length > 0 && (
         <Alert.Root status="info" size="md">
@@ -237,6 +238,6 @@ export function DashboardOverview({
           </Table.Root>
         </Table.ScrollArea>
       </Stack>
-    </Stack>
+    </PageShell>
   );
 }

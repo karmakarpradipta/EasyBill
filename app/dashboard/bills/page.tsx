@@ -2,12 +2,11 @@ import { Suspense } from "react";
 import NextLink from "next/link";
 import {
   Button,
-  Heading,
-  HStack,
   Skeleton,
   Stack,
 } from "@chakra-ui/react";
 import { Plus } from "lucide-react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import {
   getBillFilterMarkets,
   parseBillsFilterParams,
@@ -43,20 +42,21 @@ async function BillsContent({
   ]);
 
   return (
-    <Stack gap="6" w="full">
-      <HStack justify="space-between" align="center" wrap="wrap" gap="4">
-        <Heading as="h1" size="2xl">
-          {t.bills.title}
-        </Heading>
-
-        <Button asChild size="lg">
-          <NextLink href="/dashboard/bills/new">
-            <Plus size={18} />
-            {t.bills.createButton}
-          </NextLink>
-        </Button>
-      </HStack>
-
+    <PageShell
+      header={
+        <PageHeader
+          title={t.bills.title}
+          actions={
+            <Button asChild size="lg">
+              <NextLink href="/dashboard/bills/new">
+                <Plus size={18} />
+                {t.bills.createButton}
+              </NextLink>
+            </Button>
+          }
+        />
+      }
+    >
       <BillsManager
         initialBills={pageData.items}
         initialNextCursor={pageData.nextCursor}
@@ -67,7 +67,7 @@ async function BillsContent({
         toDate={toDate}
         selectedMarketId={marketId}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -79,7 +79,7 @@ export default function BillsPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="64" w="full" />
         </Stack>

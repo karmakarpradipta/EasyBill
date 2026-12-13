@@ -35,7 +35,6 @@ export interface BillFilterMarket {
   id: string;
   name: string;
   nameBn: string | null;
-  isActive: boolean;
 }
 
 export interface ParsedBillsFilterParams {
@@ -262,17 +261,15 @@ export async function getBillFilterMarkets(): Promise<BillFilterMarket[]> {
       id: markets.id,
       name: markets.name,
       nameBn: markets.nameBn,
-      isActive: markets.isActive,
     })
     .from(markets)
     .where(eq(markets.isSoftDeleted, false))
-    .orderBy(desc(markets.isActive), asc(markets.name));
+    .orderBy(asc(markets.name));
 
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     nameBn: row.nameBn ?? null,
-    isActive: row.isActive,
   }));
 }
 

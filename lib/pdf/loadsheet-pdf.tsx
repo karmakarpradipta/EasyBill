@@ -1,338 +1,387 @@
 import { Document, Page, StyleSheet, View } from "@react-pdf/renderer";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
-import { formatDate, getLocalizedName, getMessages } from "@/lib/i18n";
-import {
-  calculatePackBreakdown,
-  formatInr,
-  formatQuantity,
-} from "@/lib/money";
+import { buildLoadsheetModel } from "@/lib/loadsheet-model";
 import { PdfText } from "@/lib/pdf/pdf-text";
+
+const BORDER_OUTER = "#1F2937";
+const BORDER_INNER = "#D1D5DB";
+const BORDER_ROW = "#E5E7EB";
 
 const styles = StyleSheet.create({
   page: {
-    paddingTop: 32,
-    paddingBottom: 42,
-    paddingHorizontal: 32,
-    fontSize: 9.5,
+    paddingTop: 22,
+    paddingBottom: 22,
+    paddingHorizontal: 22,
+    fontSize: 8.5,
     color: "#111827",
     backgroundColor: "#FFFFFF",
   },
-  header: {
+  pageBorder: {
+    position: "absolute",
+    top: 22,
+    right: 22,
+    bottom: 22,
+    left: 22,
+    borderWidth: 1,
+    borderColor: BORDER_OUTER,
+  },
+  topStrip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topStripTitle: {
+    fontSize: 10.5,
+    fontWeight: 700,
+    letterSpacing: 1,
+    textAlign: "center",
+    color: "#111827",
+  },
+  detailsRow: {
+    flexDirection: "row",
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
+  },
+  metaLeftCol: {
+    width: "56%",
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRightWidth: 0.75,
+    borderRightColor: BORDER_INNER,
+    gap: 3,
+  },
+  metaRightCol: {
+    width: "44%",
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    gap: 3,
+  },
+  metaLine: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E5E7EB",
-    gap: 16,
+    gap: 8,
   },
-  titleBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  businessName: {
-    fontSize: 15,
-    fontWeight: 700,
-    color: "#111827",
-  },
-  loadsheetHeading: {
-    fontSize: 9.5,
-    fontWeight: 700,
-    letterSpacing: 0.6,
+  metaKey: {
+    fontSize: 8,
     color: "#4B5563",
   },
-  metaBlock: {
-    alignItems: "flex-end",
-    gap: 2,
-    minWidth: 160,
-  },
-  metaLine: {
-    fontSize: 9,
-    color: "#374151",
-  },
-  statsRow: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 12,
-    marginBottom: 14,
-  },
-  statCard: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 4,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    backgroundColor: "#F9FAFB",
-    gap: 2,
-  },
-  statLabel: {
+  metaVal: {
     fontSize: 8,
-    color: "#6B7280",
-  },
-  statValue: {
-    fontSize: 13,
     fontWeight: 700,
     color: "#111827",
+    textAlign: "right",
+    flexShrink: 1,
+    maxWidth: "70%",
   },
-  table: {
-    borderWidth: 1,
-    borderColor: "#D1D5DB",
-    borderRadius: 3,
+  metaValMuted: {
+    fontSize: 7.5,
+    color: "#374151",
+    textAlign: "right",
+    flexShrink: 1,
+    maxWidth: "70%",
   },
   tableHeaderRow: {
     flexDirection: "row",
-    backgroundColor: "#F3F4F6",
-    borderBottomWidth: 1,
-    borderBottomColor: "#D1D5DB",
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    alignItems: "center",
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
   },
   tableRow: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: "#E5E7EB",
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    alignItems: "flex-start",
+    borderBottomWidth: 0.5,
+    borderBottomColor: BORDER_ROW,
   },
   tableRowLast: {
-    borderBottomWidth: 0,
+    flexDirection: "row",
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
   },
+  cell: {
+    paddingVertical: 5,
+    paddingHorizontal: 5,
+    justifyContent: "center",
+  },
+  cellBorderRight: {
+    borderRightWidth: 0.75,
+    borderRightColor: BORDER_INNER,
+  },
+  colSl: { width: "6%" },
+  colProduct: { width: "32%" },
+  colBreakdown: { width: "38%" },
+  colBills: { width: "9%" },
+  colAmount: { width: "15%" },
   thText: {
-    fontSize: 8.5,
-    fontWeight: 700,
-    color: "#374151",
-  },
-  tdMuted: {
-    fontSize: 9,
-    color: "#4B5563",
-  },
-  tdBold: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: 700,
     color: "#111827",
   },
-  emptyRow: {
-    paddingVertical: 18,
-    paddingHorizontal: 12,
-    alignItems: "center",
+  tdBold: {
+    fontSize: 8.3,
+    fontWeight: 700,
+    color: "#111827",
   },
-  emptyText: {
-    fontSize: 9.5,
-    color: "#6B7280",
+  tdMuted: {
+    fontSize: 8.2,
+    color: "#374151",
+  },
+  alignCenter: {
     textAlign: "center",
   },
-  colSl: { width: "6%" },
-  colProduct: { width: "28%", paddingRight: 6 },
-  colBreakdown: { width: "26%", paddingRight: 6 },
-  colBaseQty: { width: "16%", textAlign: "right" },
-  colBills: { width: "9%", textAlign: "right" },
-  colAmount: { width: "15%", textAlign: "right" },
-  pageNumber: {
-    position: "absolute",
-    bottom: 16,
-    right: 32,
+  alignRight: {
+    textAlign: "right",
+  },
+  emptyRow: {
+    paddingVertical: 18,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
+  },
+  emptyText: {
+    fontSize: 8.5,
+    color: "#4B5563",
+  },
+  grandTotalRow: {
+    flexDirection: "row",
+    borderBottomWidth: 0.75,
+    borderBottomColor: BORDER_INNER,
+  },
+  grandTotalLabelCell: {
+    width: "85%",
+    paddingVertical: 5.5,
+    paddingHorizontal: 8,
+    borderRightWidth: 0.75,
+    borderRightColor: BORDER_INNER,
+    justifyContent: "center",
+  },
+  grandTotalValueCell: {
+    width: "15%",
+    paddingVertical: 5.5,
+    paddingHorizontal: 5,
+    justifyContent: "center",
+  },
+  grandTotalText: {
+    fontSize: 9,
+    fontWeight: 700,
+    color: "#111827",
+    textAlign: "right",
+  },
+  wordsStrip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+  },
+  wordsLabel: {
     fontSize: 8,
-    color: "#9CA3AF",
+    color: "#4B5563",
+  },
+  wordsValue: {
+    fontSize: 8.2,
+    fontWeight: 700,
+    color: "#111827",
   },
 });
 
+/**
+ * Renders the boxed A4 Delivery Loadsheet PDF matching `LoadsheetSheet` 1:1
+ * with currency-style pack breakdowns, 5-column grid, and totals.
+ */
 export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
-  const copy = getMessages(data.profile.billLanguage);
-  const formattedDates =
-    data.selectedDates.length > 0
-      ? data.selectedDates
-          .map((d) => formatDate(`${d}T00:00:00Z`, data.profile.billLanguage))
-          .join(", ")
-      : "—";
-  const selectedMarketName =
-    data.selectedMarketId && !data.selectedBillIds.length
-      ? (() => {
-          const marketObj = data.markets.find(
-            (m) => m.id === data.selectedMarketId,
-          );
-          return marketObj
-            ? getLocalizedName(
-                marketObj.name,
-                marketObj.nameBn,
-                data.profile.billLanguage,
-              )
-            : copy.loadsheet.allMarkets;
-        })()
-      : data.selectedMarkets.length > 0
-        ? data.selectedMarkets
-            .map((m) =>
-              getLocalizedName(m.name, m.nameBn, data.profile.billLanguage),
-            )
-            .join(", ")
-        : copy.loadsheet.allMarkets;
-
-  const selectedBillsMeta =
-    data.selectedBillNumbers.length > 0
-      ? data.selectedBillNumbers.length <= 5
-        ? data.selectedBillNumbers.join(", ")
-        : `${data.selectedBillNumbers.slice(0, 5).join(", ")} +${data.selectedBillNumbers.length - 5}`
-      : "";
+  const model = buildLoadsheetModel(data);
+  const { copy } = model;
 
   return (
     <Document
-      title={
-        data.selectedDates.length === 1
-          ? `${copy.loadsheet.title} - ${data.selectedDates[0]}`
-          : `${copy.loadsheet.title} (${data.selectedDates.length} dates)`
-      }
-      author={data.profile.businessName || copy.common.appName}
+      title={`${copy.loadsheet.title} - ${model.formattedDates}`}
+      author={model.companyName || undefined}
     >
       <Page size="A4" style={styles.page}>
-        <View style={styles.header}>
-          <View style={styles.titleBlock}>
-            <PdfText style={styles.businessName}>
-              {data.profile.businessName || copy.common.appName}
-            </PdfText>
-            <PdfText style={styles.loadsheetHeading}>
-              {copy.loadsheet.printTitle}
-            </PdfText>
-          </View>
+        {/* Top title strip */}
+        <View style={styles.topStrip}>
+          <PdfText style={styles.topStripTitle}>
+            {copy.loadsheet.printTitle}
+          </PdfText>
+        </View>
 
-          <View style={styles.metaBlock}>
-            <PdfText style={styles.metaLine}>
-              {`${copy.loadsheet.dateLabel}: ${formattedDates}`}
-            </PdfText>
-            <PdfText style={styles.metaLine}>
-              {`${copy.loadsheet.marketLabel}: ${selectedMarketName}`}
-            </PdfText>
-            {selectedBillsMeta ? (
-              <PdfText style={styles.metaLine}>
-                {`${copy.loadsheet.colBillCount}: ${selectedBillsMeta}`}
+        {/* Metadata & Data-Only Summary */}
+        <View style={styles.detailsRow}>
+          <View style={styles.metaLeftCol}>
+            <View style={styles.metaLine}>
+              <PdfText style={styles.metaKey}>
+                {`${copy.loadsheet.dateLabel}:`}
               </PdfText>
+              <PdfText style={styles.metaVal}>{model.formattedDates}</PdfText>
+            </View>
+            <View style={styles.metaLine}>
+              <PdfText style={styles.metaKey}>
+                {`${copy.loadsheet.marketLabel}:`}
+              </PdfText>
+              <PdfText style={styles.metaVal}>{model.marketLabelText}</PdfText>
+            </View>
+            {model.selectedBillsSummary ? (
+              <View style={styles.metaLine}>
+                <PdfText style={styles.metaKey}>
+                  {`${copy.loadsheet.selectedBillsLabel}:`}
+                </PdfText>
+                <PdfText style={styles.metaValMuted}>
+                  {model.selectedBillsSummary}
+                </PdfText>
+              </View>
             ) : null}
           </View>
+
+          <View style={styles.metaRightCol}>
+            <View style={styles.metaLine}>
+              <PdfText style={styles.metaKey}>
+                {`${copy.loadsheet.billsCountLabel}:`}
+              </PdfText>
+              <PdfText style={styles.metaVal}>
+                {model.activeBillsCount}
+              </PdfText>
+            </View>
+            <View style={styles.metaLine}>
+              <PdfText style={styles.metaKey}>
+                {`${copy.loadsheet.itemsCountLabel}:`}
+              </PdfText>
+              <PdfText style={styles.metaVal}>
+                {model.uniqueItemsCount}
+              </PdfText>
+            </View>
+            <View style={styles.metaLine}>
+              <PdfText style={styles.metaKey}>
+                {`${copy.loadsheet.totalAmountLabel}:`}
+              </PdfText>
+              <PdfText style={styles.metaVal}>
+                {model.totalBillAmountFormatted}
+              </PdfText>
+            </View>
+          </View>
         </View>
 
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <PdfText style={styles.statLabel}>
-              {copy.loadsheet.billsCountLabel}
-            </PdfText>
-            <PdfText style={styles.statValue}>{data.activeBillsCount}</PdfText>
-          </View>
-          <View style={styles.statCard}>
-            <PdfText style={styles.statLabel}>
-              {copy.loadsheet.itemsCountLabel}
-            </PdfText>
-            <PdfText style={styles.statValue}>{data.rows.length}</PdfText>
-          </View>
-          <View style={styles.statCard}>
-            <PdfText style={styles.statLabel}>
-              {copy.loadsheet.totalAmountLabel}
-            </PdfText>
-            <PdfText style={styles.statValue}>
-              {formatInr(data.totalBillAmount)}
-            </PdfText>
-          </View>
-        </View>
-
-        <View style={styles.table}>
-          <View style={styles.tableHeaderRow} fixed>
-            <PdfText style={[styles.thText, styles.colSl]}>
-              {copy.loadsheet.colSl}
-            </PdfText>
-            <PdfText style={[styles.thText, styles.colProduct]}>
-              {copy.loadsheet.colProduct}
-            </PdfText>
-            <PdfText style={[styles.thText, styles.colBreakdown]}>
-              {copy.loadsheet.colPackBreakdown}
-            </PdfText>
-            <PdfText style={[styles.thText, styles.colBaseQty]}>
-              {copy.loadsheet.colBaseQty}
-            </PdfText>
-            <PdfText style={[styles.thText, styles.colBills]}>
-              {copy.loadsheet.colBillCount}
-            </PdfText>
-            <PdfText style={[styles.thText, styles.colAmount]}>
-              {copy.loadsheet.colAmount}
-            </PdfText>
+        {/* 5-Column Item Table */}
+        <View>
+          <View style={styles.tableHeaderRow}>
+            <View style={[styles.cell, styles.cellBorderRight, styles.colSl]}>
+              <PdfText style={[styles.thText, styles.alignCenter]}>
+                {copy.loadsheet.colPrintSl}
+              </PdfText>
+            </View>
+            <View
+              style={[styles.cell, styles.cellBorderRight, styles.colProduct]}
+            >
+              <PdfText style={styles.thText}>
+                {copy.loadsheet.colProduct}
+              </PdfText>
+            </View>
+            <View
+              style={[styles.cell, styles.cellBorderRight, styles.colBreakdown]}
+            >
+              <PdfText style={styles.thText}>
+                {copy.loadsheet.colPackBreakdown}
+              </PdfText>
+            </View>
+            <View style={[styles.cell, styles.cellBorderRight, styles.colBills]}>
+              <PdfText style={[styles.thText, styles.alignCenter]}>
+                {copy.loadsheet.colBillCount}
+              </PdfText>
+            </View>
+            <View style={[styles.cell, styles.colAmount]}>
+              <PdfText style={[styles.thText, styles.alignRight]}>
+                {copy.loadsheet.colAmountInr}
+              </PdfText>
+            </View>
           </View>
 
-          {data.rows.length === 0 ? (
+          {model.rows.length === 0 ? (
             <View style={styles.emptyRow}>
               <PdfText style={styles.emptyText}>
                 {copy.loadsheet.emptyForFilter}
               </PdfText>
             </View>
           ) : (
-            data.rows.map((row, idx) => {
-              const isLast = idx === data.rows.length - 1;
-              const baseUnitLabel = getLocalizedName(
-                row.baseUnitName,
-                row.baseUnitNameBn,
-                data.profile.billLanguage,
-              );
-              const breakdownParts = calculatePackBreakdown(
-                row.totalBaseQty,
-                row.packUnits.map((pack) => ({
-                  name: getLocalizedName(
-                    pack.name,
-                    pack.nameBn,
-                    data.profile.billLanguage,
-                  ),
-                  quantityInBase: pack.quantityInBase,
-                })),
-                baseUnitLabel,
-              );
-              const breakdownText =
-                breakdownParts
-                  .map((part) => `${part.quantity} ${part.unitName}`)
-                  .join(" + ") || "—";
+            model.rows.map((row, idx) => {
+              const isLast = idx === model.rows.length - 1;
               return (
                 <View
                   key={row.productId}
                   wrap={false}
-                  style={
-                    isLast
-                      ? [styles.tableRow, styles.tableRowLast]
-                      : styles.tableRow
-                  }
+                  style={isLast ? styles.tableRowLast : styles.tableRow}
                 >
-                  <PdfText style={[styles.tdMuted, styles.colSl]}>
-                    {idx + 1}
-                  </PdfText>
-                  <PdfText style={[styles.tdBold, styles.colProduct]}>
-                    {getLocalizedName(
-                      row.productName,
-                      row.productNameBn,
-                      data.profile.billLanguage,
-                    )}
-                  </PdfText>
-                  <PdfText style={[styles.tdBold, styles.colBreakdown]}>
-                    {breakdownText}
-                  </PdfText>
-                  <PdfText style={[styles.tdMuted, styles.colBaseQty]}>
-                    {`${formatQuantity(row.totalBaseQty)} ${
-                      row.baseUnitSymbol || baseUnitLabel
-                    }`}
-                  </PdfText>
-                  <PdfText style={[styles.tdMuted, styles.colBills]}>
-                    {row.billCount}
-                  </PdfText>
-                  <PdfText style={[styles.tdBold, styles.colAmount]}>
-                    {formatInr(row.totalAmount)}
-                  </PdfText>
+                  <View
+                    style={[styles.cell, styles.cellBorderRight, styles.colSl]}
+                  >
+                    <PdfText style={[styles.tdMuted, styles.alignCenter]}>
+                      {row.position}
+                    </PdfText>
+                  </View>
+                  <View
+                    style={[
+                      styles.cell,
+                      styles.cellBorderRight,
+                      styles.colProduct,
+                    ]}
+                  >
+                    <PdfText style={styles.tdBold}>{row.productName}</PdfText>
+                  </View>
+                  <View
+                    style={[
+                      styles.cell,
+                      styles.cellBorderRight,
+                      styles.colBreakdown,
+                    ]}
+                  >
+                    <PdfText style={styles.tdBold}>{row.packBreakdown}</PdfText>
+                  </View>
+                  <View
+                    style={[
+                      styles.cell,
+                      styles.cellBorderRight,
+                      styles.colBills,
+                    ]}
+                  >
+                    <PdfText style={[styles.tdMuted, styles.alignCenter]}>
+                      {row.billCount}
+                    </PdfText>
+                  </View>
+                  <View style={[styles.cell, styles.colAmount]}>
+                    <PdfText style={[styles.tdBold, styles.alignRight]}>
+                      {row.amountFormatted}
+                    </PdfText>
+                  </View>
                 </View>
               );
             })
           )}
+
+          {/* Grand Total Row */}
+          <View wrap={false} style={styles.grandTotalRow}>
+            <View style={styles.grandTotalLabelCell}>
+              <PdfText style={styles.grandTotalText}>
+                {copy.loadsheet.grandTotalLabel}
+              </PdfText>
+            </View>
+            <View style={styles.grandTotalValueCell}>
+              <PdfText style={styles.grandTotalText}>
+                {model.totalBillAmountFormatted}
+              </PdfText>
+            </View>
+          </View>
         </View>
 
-        <PdfText
-          style={styles.pageNumber}
-          fixed
-          render={({ pageNumber, totalPages }) =>
-            totalPages > 1 ? `${pageNumber} / ${totalPages}` : ""
-          }
-        />
+        {/* Amount in Words */}
+        <View wrap={false} style={styles.wordsStrip}>
+          <PdfText style={styles.wordsLabel}>
+            {copy.bills.amountInWordsLabel}
+          </PdfText>
+          <PdfText style={styles.wordsValue}>{model.amountInWords}</PdfText>
+        </View>
+
+        <View fixed style={styles.pageBorder} />
       </Page>
     </Document>
   );

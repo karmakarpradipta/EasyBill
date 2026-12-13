@@ -15,7 +15,11 @@ import {
   products,
   units,
 } from "@/db/schema";
-import { getBillDetail, type BillDetail } from "@/lib/bill-form-data";
+import {
+  getBillDetail,
+  getBillsDetailByIds,
+  type BillDetail,
+} from "@/lib/bill-form-data";
 import {
   getOrCreateBusinessProfile,
   type BusinessProfileData,
@@ -111,12 +115,10 @@ async function resolveAndValidateBillPayload(
       nameBn: customers.nameBn,
       phone: customers.phone,
       address: customers.address,
-      isActive: customers.isActive,
       isSoftDeleted: customers.isSoftDeleted,
       marketId: markets.id,
       marketName: markets.name,
       marketNameBn: markets.nameBn,
-      marketIsActive: markets.isActive,
       marketIsSoftDeleted: markets.isSoftDeleted,
     })
     .from(customers)
@@ -132,9 +134,6 @@ async function resolveAndValidateBillPayload(
     (customerRow.isSoftDeleted || customerRow.marketIsSoftDeleted)
   ) {
     throw new Error("Selected customer or market is in Trash.");
-  }
-  if (options.isCreate && (!customerRow.isActive || !customerRow.marketIsActive)) {
-    throw new Error("Selected customer or market is archived.");
   }
 
   const productIds = Array.from(
@@ -166,7 +165,6 @@ async function resolveAndValidateBillPayload(
             id: products.id,
             name: products.name,
             nameBn: products.nameBn,
-            isActive: products.isActive,
             isSoftDeleted: products.isSoftDeleted,
             baseUnitName: units.name,
             baseUnitNameBn: units.nameBn,
@@ -209,7 +207,6 @@ async function resolveAndValidateBillPayload(
             name: productPackUnits.name,
             nameBn: productPackUnits.nameBn,
             quantityInBase: productPackUnits.quantityInBase,
-            isActive: productPackUnits.isActive,
           })
           .from(productPackUnits)
           .where(inArray(productPackUnits.id, packUnitIds))
@@ -266,9 +263,6 @@ async function resolveAndValidateBillPayload(
     ) {
       throw new Error(`Row ${idx + 1}: "${product.name}" is in Trash.`);
     }
-    if (options.isCreate && !product.isActive) {
-      throw new Error(`Row ${idx + 1}: "${product.name}" is archived.`);
-    }
 
     let unitName = product.baseUnitName;
     let unitNameBn = product.baseUnitNameBn ?? null;
@@ -281,9 +275,6 @@ async function resolveAndValidateBillPayload(
         throw new Error(
           `Row ${idx + 1}: Selected pack unit does not belong to "${product.name}".`,
         );
-      }
-      if (options.isCreate && !pack.isActive) {
-        throw new Error(`Row ${idx + 1}: Pack "${pack.name}" is archived.`);
       }
       unitName = pack.name;
       unitNameBn = pack.nameBn ?? null;
@@ -347,7 +338,14 @@ export async function createBill(
   }
 
   const data = parsed.data;
-  const billYear = Number(data.billDate.slice(0, 4));
+  const calendarYear = Number(data.billDate.slice(0, 4));
+  const billMonthNum = Number(data.billDate.slice(5, 7));
+  const yy = data.billDate.slice(2, 4);
+  const mm = data.billDate.slice(5, 7);
+  // Indian Financial Year starts in April; storing `fyStartYear * 100` (e.g. 202600)
+  // keeps existing 4-digit calendar-year bills untouched and avoids sequence collisions.
+  const fyStartYear = billMonthNum >= 4 ? calendarYear : calendarYear - 1;
+  const billYear = fyStartYear * 100;
 
   try {
     const created = await db.transaction(async (tx) => {
@@ -365,11 +363,16 @@ export async function createBill(
         .where(eq(businessProfile.id, 1))
         .limit(1);
 
-      const prefix = profile?.billPrefix || "INV";
+      const rawPrefix = (profile?.billPrefix || "INV")
+        .trim()
+        .replace(/[^A-Za-z0-9]/g, "")
+        .toUpperCase()
+        .slice(0, 4);
+      const prefix = rawPrefix || "INV";
 
       const [counter] = await tx
         .insert(billCounters)
-        .values({ year: billYear, lastNumber: 1001 })
+        .values({ year: billYear, lastNumber: 1 })
         .onConflictDoUpdate({
           target: billCounters.year,
           set: { lastNumber: sql`${billCounters.lastNumber} + 1` },
@@ -377,7 +380,8 @@ export async function createBill(
         .returning({ lastNumber: billCounters.lastNumber });
 
       const sequence = counter.lastNumber;
-      const billNumber = `${prefix}${billYear}${sequence}`;
+      const paddedSequence = String(sequence).padStart(5, "0");
+      const billNumber = `${prefix}-${yy}-${mm}-${paddedSequence}`;
 
       const [insertedBill] = await tx
         .insert(bills)
@@ -719,6 +723,47 @@ export async function getBillPdfData(
       success: false,
       message:
         error instanceof Error ? error.message : "Could not load bill details.",
+    };
+  }
+}
+
+/**
+ * Fetches full bill details and business profile for client-side batch PDF printing.
+ */
+export async function getBillsBatchPdfData(
+  ids: string[],
+): Promise<
+  | { success: true; bills: BillDetail[]; businessProfile: BusinessProfileData }
+  | { success: false; message: string }
+> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const uniqueIds = Array.from(new Set(ids));
+  const parsed = billIdsSchema.safeParse(uniqueIds);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid bill selection.",
+    };
+  }
+
+  try {
+    const [billDetails, businessProfile] = await Promise.all([
+      getBillsDetailByIds(parsed.data),
+      getOrCreateBusinessProfile(),
+    ]);
+
+    if (billDetails.length === 0) {
+      return { success: false, message: "No matching bills found." };
+    }
+
+    return { success: true, bills: billDetails, businessProfile };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error ? error.message : "Could not load bills.",
     };
   }
 }

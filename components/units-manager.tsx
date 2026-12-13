@@ -20,15 +20,13 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Archive, ArchiveRestore, SearchX, SquarePen, Trash2, X } from "lucide-react";
+import { SearchX, SquarePen, Trash2, X } from "lucide-react";
 import {
   createUnit,
   deleteUnit,
-  setUnitActive,
   updateUnit,
 } from "@/server/units";
 import { formatMessage, getLocalizedName } from "@/lib/i18n";
-import type { ListStatusFilter } from "@/lib/pagination";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -54,18 +52,16 @@ export function UnitsManager({
   initialNextCursor,
   initialHasMore,
   query,
-  status,
 }: {
   initialUnits: UnitRow[];
   initialNextCursor: string | null;
   initialHasMore: boolean;
   query: string;
-  status: ListStatusFilter;
 }) {
   const router = useRouter();
   const { language, t } = useLanguage();
 
-  const filterKey = `${query}|${status}`;
+  const filterKey = query;
   const {
     items: loadedUnits,
     hasMore,
@@ -80,14 +76,12 @@ export function UnitsManager({
     apiPath: "/api/units",
     queryParams: {
       q: query,
-      status: status === "all" ? "" : status,
     },
   });
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingUnit, setEditingUnit] = useState<UnitRow | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [unitToDelete, setUnitToDelete] = useState<UnitRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -175,30 +169,6 @@ export function UnitsManager({
     router.refresh();
   }
 
-  async function handleToggleActive(item: UnitRow) {
-    setTogglingId(item.id);
-    const result = await setUnitActive({
-      id: item.id,
-      isActive: !item.isActive,
-    });
-    setTogglingId(null);
-
-    if (!result.success) {
-      toaster.create({
-        title: t.units.statusFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: item.isActive ? t.units.archivedToast : t.units.restoredToast,
-      type: "success",
-    });
-    router.refresh();
-  }
-
   async function handleConfirmDelete() {
     if (!unitToDelete) return;
     setIsDeleting(true);
@@ -222,13 +192,12 @@ export function UnitsManager({
     router.refresh();
   }
 
-  const hasFilters = query.length > 0 || status !== "all";
+  const hasFilters = query.length > 0;
 
   return (
     <Stack gap="6">
       <ListToolbar
         initialQuery={query}
-        status={status}
         searchPlaceholder={t.units.searchPlaceholder}
         createLabel={t.common.create}
         onCreate={openCreateModal}
@@ -242,7 +211,6 @@ export function UnitsManager({
               <Table.ColumnHeader>{t.units.colUnit}</Table.ColumnHeader>
               <Table.ColumnHeader>{t.units.colSymbol}</Table.ColumnHeader>
               <Table.ColumnHeader>{t.units.colDecimal}</Table.ColumnHeader>
-              <Table.ColumnHeader>{t.common.status}</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">
                 {t.common.actions}
               </Table.ColumnHeader>
@@ -251,7 +219,7 @@ export function UnitsManager({
           <Table.Body>
             {loadedUnits.length === 0 ? (
               <TableEmptyRow
-                colSpan={5}
+                colSpan={4}
                 icon={hasFilters ? <SearchX /> : undefined}
                 message={hasFilters ? t.units.emptyFiltered : t.units.emptyDefault}
               />
@@ -279,16 +247,6 @@ export function UnitsManager({
                           : t.units.decimalWholeOnly}
                       </Badge>
                     </Table.Cell>
-                    <Table.Cell>
-                      <Badge
-                        colorPalette={item.isActive ? "green" : "red"}
-                        size="lg"
-                      >
-                        {item.isActive
-                          ? t.common.statusActive
-                          : t.common.statusArchived}
-                      </Badge>
-                    </Table.Cell>
                     <Table.Cell textAlign="end">
                       <HStack justify="flex-end" gap="1">
                         <IconButton
@@ -301,25 +259,6 @@ export function UnitsManager({
                           onClick={() => openEditModal(item)}
                         >
                           <SquarePen size={16} />
-                        </IconButton>
-                        <IconButton
-                          type="button"
-                          variant="ghost"
-                          size="md"
-                          aria-label={
-                            item.isActive ? t.common.archive : t.common.restore
-                          }
-                          title={
-                            item.isActive ? t.common.archive : t.common.restore
-                          }
-                          loading={togglingId === item.id}
-                          onClick={() => handleToggleActive(item)}
-                        >
-                          {item.isActive ? (
-                            <Archive size={16} />
-                          ) : (
-                            <ArchiveRestore size={16} />
-                          )}
                         </IconButton>
                         <IconButton
                           type="button"

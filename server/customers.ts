@@ -55,11 +55,6 @@ const updateCustomerSchema = customerFieldsSchema.extend({
   id: z.string().uuid("Invalid customer ID."),
 });
 
-const setCustomerActiveSchema = z.object({
-  id: z.string().uuid("Invalid customer ID."),
-  isActive: z.boolean(),
-});
-
 const deleteCustomerSchema = z.object({
   id: z.string().uuid("Invalid customer ID."),
 });
@@ -95,7 +90,6 @@ export async function createCustomer(input: {
   const [market] = await db
     .select({
       id: markets.id,
-      isActive: markets.isActive,
       isSoftDeleted: markets.isSoftDeleted,
     })
     .from(markets)
@@ -104,16 +98,6 @@ export async function createCustomer(input: {
 
   if (!market || market.isSoftDeleted) {
     return { success: false, message: "Selected market was not found." };
-  }
-
-  if (!market) {
-    return { success: false, message: "Selected market was not found." };
-  }
-  if (!market.isActive) {
-    return {
-      success: false,
-      message: "Selected market is archived. Choose an active market.",
-    };
   }
 
   try {
@@ -197,35 +181,6 @@ export async function updateCustomer(input: {
     }
     return { success: false, message: "Could not update customer." };
   }
-}
-
-export async function setCustomerActive(input: {
-  id: string;
-  isActive: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session) return { success: false, message: "Unauthorized" };
-
-  const parsed = setCustomerActiveSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? "Invalid request.",
-    };
-  }
-
-  const updated = await db
-    .update(customers)
-    .set({ isActive: parsed.data.isActive })
-    .where(eq(customers.id, parsed.data.id))
-    .returning({ id: customers.id });
-
-  if (updated.length === 0) {
-    return { success: false, message: "Customer not found." };
-  }
-
-  revalidatePath("/dashboard/customers");
-  return { success: true };
 }
 
 export async function deleteCustomer(id: string): Promise<ActionResult> {

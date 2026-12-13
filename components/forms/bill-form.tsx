@@ -17,12 +17,15 @@ import {
   Box,
   Button,
   Card,
+  createListCollection,
   Field,
+  Group,
   Heading,
   HStack,
   IconButton,
   NumberInput,
-  Separator,
+  Portal,
+  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -74,20 +77,20 @@ interface BillFormValues {
 
 const BASE_UNIT_COMBOBOX_VALUE = "__base__";
 
-function buildEmptyLine(defaultProduct?: BillFormOptions["products"][number]): BillLineFormValue {
+function buildEmptyLine(): BillLineFormValue {
   return {
-    productId: defaultProduct?.id ?? "",
+    productId: "",
     packUnitId: "",
     quantity: "1",
-    rate: defaultProduct?.defaultRate ?? "0.00",
-    discountType: "none",
+    rate: "0.00",
+    discountType: "flat",
     discountValue: "0",
   };
 }
 
 /**
  * Controlled Chakra UI `NumberInput` wired to `react-hook-form` for numeric
- * bill line-item cells (`quantity`, `rate`, and `discountValue`).
+ * bill line-item cells (`quantity` and `rate`).
  */
 function BillNumberInput({
   name,
@@ -99,7 +102,7 @@ function BillNumberInput({
   invalid = false,
   ariaLabel,
 }: {
-  name: `items.${number}.${"quantity" | "rate" | "discountValue"}`;
+  name: `items.${number}.${"quantity" | "rate"}`;
   control: Control<BillFormValues>;
   min?: number;
   max?: number;
@@ -153,20 +156,10 @@ export function BillForm({
   );
   const [formError, setFormError] = useState<string | null>(null);
 
-  const activeProducts = useMemo(
-    () => options.products.filter((p) => p.isActive),
-    [options.products],
-  );
-  const activeCustomers = useMemo(
-    () => options.customers.filter((c) => c.isActive),
-    [options.customers],
-  );
-
   const selectableCustomers = useMemo(() => {
-    const base = isEdit ? options.customers : activeCustomers;
     const filtered = marketFilter
-      ? base.filter((c) => c.marketId === marketFilter)
-      : base;
+      ? options.customers.filter((c) => c.marketId === marketFilter)
+      : options.customers;
     if (
       existingBill &&
       !filtered.some((c) => c.id === existingBill.customerId)
@@ -177,7 +170,7 @@ export function BillForm({
       return current ? [current, ...filtered] : filtered;
     }
     return filtered;
-  }, [activeCustomers, existingBill, isEdit, marketFilter, options.customers]);
+  }, [existingBill, marketFilter, options.customers]);
 
   const productMap = useMemo(
     () => new Map(options.products.map((p) => [p.id, p])),
@@ -194,9 +187,7 @@ export function BillForm({
         );
         return {
           value: market.id,
-          label: market.isActive
-            ? displayName
-            : `${displayName} (${t.common.statusArchived})`,
+          label: displayName,
           keywords: getAlternateNameKeyword(
             market.name,
             market.nameBn,
@@ -204,7 +195,7 @@ export function BillForm({
           ),
         };
       }),
-    [language, options.markets, t.common.statusArchived],
+    [language, options.markets],
   );
 
   const customerItems = useMemo<SearchableComboboxItem[]>(
@@ -239,26 +230,37 @@ export function BillForm({
     [language, selectableCustomers],
   );
 
-  const baseProductItems = useMemo<SearchableComboboxItem[]>(() => {
-    const productList = isEdit ? options.products : activeProducts;
-    return productList.map((product) => ({
-      value: product.id,
-      label: getLocalizedName(product.name, product.nameBn, language),
-      keywords: getAlternateNameKeyword(
-        product.name,
-        product.nameBn,
-        language,
-      ),
-    }));
-  }, [activeProducts, isEdit, language, options.products]);
+  const baseProductItems = useMemo<SearchableComboboxItem[]>(
+    () =>
+      options.products.map((product) => ({
+        value: product.id,
+        label: getLocalizedName(product.name, product.nameBn, language),
+        keywords: getAlternateNameKeyword(
+          product.name,
+          product.nameBn,
+          language,
+        ),
+      })),
+    [language, options.products],
+  );
 
-  const discountTypeItems = useMemo<SearchableComboboxItem[]>(
-    () => [
-      { value: "none", label: t.bills.discountNone },
-      { value: "flat", label: t.bills.discountFlat },
-      { value: "percent", label: t.bills.discountPercent },
-    ],
-    [t.bills.discountFlat, t.bills.discountNone, t.bills.discountPercent],
+  const discountCollection = useMemo(
+    () =>
+      createListCollection({
+        items: [
+          {
+            value: "flat",
+            label: "₹",
+            menuLabel: t.bills.discountFlat,
+          },
+          {
+            value: "percent",
+            label: "%",
+            menuLabel: t.bills.discountPercent,
+          },
+        ],
+      }),
+    [t.bills.discountFlat, t.bills.discountPercent],
   );
 
   const schema = useMemo(
@@ -303,21 +305,22 @@ export function BillForm({
           packUnitId: item.packUnitId ?? "",
           quantity: formatQuantity(item.quantity),
           rate: item.rate,
-          discountType: item.discountType,
-          discountValue: item.discountValue,
+          discountType: item.discountType === "none" ? "flat" : item.discountType,
+          discountValue: item.discountType === "none" ? "0" : item.discountValue,
         })),
       }
     : {
         billDate: options.todayDate,
-        customerId: activeCustomers[0]?.id ?? "",
+        customerId: "",
         notes: "",
-        items: [buildEmptyLine(activeProducts[0])],
+        items: [buildEmptyLine()],
       };
 
   const {
     control,
     register,
     handleSubmit,
+    getValues,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<BillFormValues>({
@@ -409,15 +412,25 @@ export function BillForm({
       billDate: values.billDate,
       customerId: values.customerId,
       notes: values.notes,
-      items: values.items.map((item) => ({
-        productId: item.productId ? item.productId : null,
-        legacyBillItemId: item.productId ? null : (item.legacyBillItemId ?? null),
-        packUnitId: item.packUnitId ? item.packUnitId : null,
-        quantity: item.quantity,
-        rate: item.rate,
-        discountType: item.discountType,
-        discountValue: item.discountType === "none" ? "0" : item.discountValue,
-      })),
+      items: values.items.map((item) => {
+        const hasDiscount = Number(item.discountValue || "0") > 0;
+        const normalizedDiscountType: DiscountType = hasDiscount
+          ? item.discountType === "none"
+            ? "flat"
+            : item.discountType
+          : "none";
+        return {
+          productId: item.productId ? item.productId : null,
+          legacyBillItemId: item.productId
+            ? null
+            : (item.legacyBillItemId ?? null),
+          packUnitId: item.packUnitId ? item.packUnitId : null,
+          quantity: item.quantity,
+          rate: item.rate,
+          discountType: normalizedDiscountType,
+          discountValue: hasDiscount ? item.discountValue : "0",
+        };
+      }),
     };
 
     const result = existingBill
@@ -447,8 +460,8 @@ export function BillForm({
     router.refresh();
   }
 
-  const missingCustomers = !isEdit && activeCustomers.length === 0;
-  const missingProducts = !isEdit && activeProducts.length === 0;
+  const missingCustomers = !isEdit && options.customers.length === 0;
+  const missingProducts = !isEdit && options.products.length === 0;
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -505,11 +518,18 @@ export function BillForm({
                   value={marketFilter}
                   onValueChange={(nextMarket) => {
                     setMarketFilter(nextMarket);
-                    const base = isEdit ? options.customers : activeCustomers;
-                    const firstMatch = nextMarket
-                      ? base.find((c) => c.marketId === nextMarket)
-                      : base[0];
-                    setValue("customerId", firstMatch?.id ?? "");
+                    if (nextMarket) {
+                      const currentCustomerId = getValues("customerId");
+                      const currentCustomer = options.customers.find(
+                        (c) => c.id === currentCustomerId,
+                      );
+                      if (
+                        currentCustomer &&
+                        currentCustomer.marketId !== nextMarket
+                      ) {
+                        setValue("customerId", "");
+                      }
+                    }
                   }}
                   placeholder={t.bills.allMarketsOption}
                   emptyLabel={t.customers.noMarketsFound}
@@ -554,7 +574,7 @@ export function BillForm({
               variant="outline"
               size="md"
               disabled={missingProducts}
-              onClick={() => append(buildEmptyLine(activeProducts[0]))}
+              onClick={() => append(buildEmptyLine())}
             >
               <Plus size={16} />
               {t.bills.addItemButton}
@@ -565,23 +585,23 @@ export function BillForm({
             <Table.Root size="md" variant="outline" bg="bg.panel">
               <Table.Header bg="bg.emphasized">
                 <Table.Row>
-                  <Table.ColumnHeader w="247px" minW="214px">
+                  <Table.ColumnHeader w="300px" minW="260px">
                     {t.bills.colProduct}
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader w="40" minW="40">
+                  <Table.ColumnHeader w="48" minW="48">
                     {t.bills.colUnit}
                   </Table.ColumnHeader>
                   <Table.ColumnHeader w="24" minW="24">
                     {t.bills.colQty}
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader w="40" minW="40">
+                  <Table.ColumnHeader w="44" minW="44">
                     {t.bills.colRate}
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader w="32" minW="32">
+                  <Table.ColumnHeader w="44" minW="44">
                     {t.bills.colDiscountType}
                   </Table.ColumnHeader>
-                  <Table.ColumnHeader w="24" minW="24" pe="1.5">
-                    {t.bills.colDiscountValue}
+                  <Table.ColumnHeader w="28" minW="28" pe="1.5" textAlign="end">
+                    {t.bills.colPrintAmountInr}
                   </Table.ColumnHeader>
                   <Table.ColumnHeader w="1%" ps="1.5" />
                 </Table.Row>
@@ -629,12 +649,7 @@ export function BillForm({
                         : baseProductItems;
 
                   const packList = selectedProduct
-                    ? selectedProduct.packUnits.filter(
-                        (pack) =>
-                          isEdit ||
-                          pack.isActive ||
-                          pack.id === currentRow?.packUnitId,
-                      )
+                    ? selectedProduct.packUnits
                     : [];
 
                   const unitItems: SearchableComboboxItem[] = selectedProduct
@@ -668,7 +683,9 @@ export function BillForm({
                       ]
                     : [];
 
-                  const discountType = currentRow?.discountType ?? "none";
+                  const lineCalc = computedLines[index];
+                  const discountType: "flat" | "percent" =
+                    currentRow?.discountType === "percent" ? "percent" : "flat";
                   const allowDecimalQuantity = currentRow?.packUnitId
                     ? true
                     : (selectedProduct?.baseUnitAllowDecimal ?? true);
@@ -689,22 +706,21 @@ export function BillForm({
                       : null;
                   const rateInvalid =
                     currentRow?.rate !== undefined && parsedRate === null;
-                  const parsedDiscount =
-                    discountType === "none"
-                      ? "0"
-                      : parseDecimalInput(currentRow?.discountValue || "0", {
-                          scale: 2,
-                          maxIntegerDigits: discountType === "percent" ? 3 : 12,
-                          allowZero: true,
-                        });
+                  const parsedDiscount = parseDecimalInput(
+                    currentRow?.discountValue || "0",
+                    {
+                      scale: 2,
+                      maxIntegerDigits: discountType === "percent" ? 3 : 12,
+                      allowZero: true,
+                    },
+                  );
                   const discountValueInvalid =
-                    discountType !== "none" &&
-                    (parsedDiscount === null ||
-                      (discountType === "percent" &&
-                        Number(parsedDiscount) > 100) ||
-                      (discountType === "flat" &&
-                        parsedRate !== null &&
-                        Number(parsedDiscount) > Number(parsedRate)));
+                    parsedDiscount === null ||
+                    (discountType === "percent" &&
+                      Number(parsedDiscount) > 100) ||
+                    (discountType === "flat" &&
+                      parsedRate !== null &&
+                      Number(parsedDiscount) > Number(parsedRate));
 
                   return (
                     <Table.Row key={field.id} verticalAlign="top">
@@ -719,6 +735,11 @@ export function BillForm({
                           }}
                           placeholder={t.bills.selectProduct}
                           emptyLabel={t.bills.noProductsFound}
+                          invalid={Boolean(
+                            errors.items?.[index] &&
+                              !currentRow?.productId &&
+                              !currentRow?.legacyBillItemId,
+                          )}
                           ariaLabel={t.bills.colProduct}
                         />
                       </Table.Cell>
@@ -787,38 +808,136 @@ export function BillForm({
 
                       <Table.Cell>
                         <Controller
-                          name={`items.${index}.discountType`}
+                          name={`items.${index}.discountValue`}
                           control={control}
-                          render={({ field: discountTypeField }) => (
-                            <SearchableCombobox
-                              size="md"
-                              items={discountTypeItems}
-                              value={discountTypeField.value}
-                              onValueChange={(nextType) => {
-                                if (nextType) {
-                                  discountTypeField.onChange(
-                                    nextType as DiscountType,
-                                  );
-                                }
+                          render={({ field: discountValField }) => (
+                            <Controller
+                              name={`items.${index}.discountType`}
+                              control={control}
+                              render={({ field: discountTypeField }) => {
+                                const effectiveType =
+                                  discountTypeField.value === "percent"
+                                    ? "percent"
+                                    : "flat";
+                                return (
+                                  <Group attached w="full">
+                                    <NumberInput.Root
+                                      size="md"
+                                      flex="1"
+                                      minW="0"
+                                      value={discountValField.value ?? ""}
+                                      min={0}
+                                      max={
+                                        effectiveType === "percent"
+                                          ? 100
+                                          : undefined
+                                      }
+                                      step={1}
+                                      inputMode="decimal"
+                                      invalid={discountValueInvalid}
+                                      onValueChange={(details) =>
+                                        discountValField.onChange(details.value)
+                                      }
+                                      onFocusChange={(details) => {
+                                        if (!details.focused) {
+                                          discountValField.onBlur();
+                                        }
+                                      }}
+                                    >
+                                      <NumberInput.Input
+                                        aria-label={t.bills.colDiscountValue}
+                                        borderEndRadius="0"
+                                        placeholder="0"
+                                      />
+                                    </NumberInput.Root>
+
+                                    <Select.Root
+                                      collection={discountCollection}
+                                      size="md"
+                                      w="14"
+                                      flexShrink={0}
+                                      positioning={{
+                                        placement: "bottom-end",
+                                        sameWidth: false,
+                                      }}
+                                      value={[effectiveType]}
+                                      onValueChange={(details) => {
+                                        const nextType = details.value[0] as
+                                          | "flat"
+                                          | "percent"
+                                          | undefined;
+                                        if (nextType) {
+                                          discountTypeField.onChange(nextType);
+                                        }
+                                      }}
+                                    >
+                                      <Select.HiddenSelect />
+                                      <Select.Control>
+                                        <Select.Trigger
+                                          borderStartRadius="0"
+                                          borderStartWidth="0"
+                                          bg="bg.subtle"
+                                          px="2"
+                                          aria-label={t.bills.colDiscountType}
+                                        >
+                                          <Select.ValueText fontWeight="semibold">
+                                            {effectiveType === "percent"
+                                              ? "%"
+                                              : "₹"}
+                                          </Select.ValueText>
+                                        </Select.Trigger>
+                                        <Select.IndicatorGroup pe="1.5">
+                                          <Select.Indicator />
+                                        </Select.IndicatorGroup>
+                                      </Select.Control>
+                                      <Portal>
+                                        <Select.Positioner>
+                                          <Select.Content minW="36">
+                                            {discountCollection.items.map(
+                                              (item) => (
+                                                <Select.Item
+                                                  key={item.value}
+                                                  item={item}
+                                                >
+                                                  <Select.ItemText>
+                                                    {item.menuLabel}
+                                                  </Select.ItemText>
+                                                  <Select.ItemIndicator />
+                                                </Select.Item>
+                                              ),
+                                            )}
+                                          </Select.Content>
+                                        </Select.Positioner>
+                                      </Portal>
+                                    </Select.Root>
+                                  </Group>
+                                );
                               }}
-                              emptyLabel={t.bills.noDiscountTypesFound}
-                              clearable={false}
-                              ariaLabel={t.bills.colDiscountType}
                             />
                           )}
                         />
                       </Table.Cell>
 
-                      <Table.Cell pe="1.5">
-                        <BillNumberInput
-                          name={`items.${index}.discountValue`}
-                          control={control}
-                          min={0}
-                          max={discountType === "percent" ? 100 : undefined}
-                          disabled={discountType === "none"}
-                          invalid={discountValueInvalid}
-                          ariaLabel={t.bills.colDiscountValue}
-                        />
+                      <Table.Cell pe="1.5" textAlign="end">
+                        <Stack gap="0" minH="10" justify="center" align="end">
+                          <Text
+                            textStyle="sm"
+                            fontWeight="semibold"
+                            color={lineCalc ? "fg" : "fg.error"}
+                            whiteSpace="nowrap"
+                          >
+                            {lineCalc ? formatInr(lineCalc.amount) : "—"}
+                          </Text>
+                          {lineCalc && Number(lineCalc.discountAmount) > 0 && (
+                            <Text
+                              textStyle="xs"
+                              color="fg.muted"
+                              whiteSpace="nowrap"
+                            >
+                              -{formatInr(lineCalc.discountAmount)}
+                            </Text>
+                          )}
+                        </Stack>
                       </Table.Cell>
 
                       <Table.Cell ps="1.5" textAlign="end">
@@ -859,85 +978,24 @@ export function BillForm({
 
           <Card.Root variant="outline" bg="bg.panel">
             <Card.Body>
-              <Stack gap="3">
-                <Stack gap="2">
-                  {fields.map((field, index) => {
-                    const row = watchedItems[index];
-                    const product = productMap.get(row?.productId ?? "");
-                    const productLabel = product
-                      ? getLocalizedName(product.name, product.nameBn, language)
-                      : t.bills.selectProduct;
-                    const lineCalc = computedLines[index];
-
-                    return (
-                      <HStack
-                        key={field.id}
-                        justify="space-between"
-                        align="start"
-                        gap="3"
-                      >
-                        <Text
-                          textStyle="sm"
-                          fontWeight="medium"
-                          color={product ? "fg" : "fg.muted"}
-                          minW="0"
-                          truncate
-                        >
-                          {index + 1}. {productLabel}
-                        </Text>
-                        <Stack gap="0" align="end" flexShrink={0}>
-                          <Text
-                            textStyle="sm"
-                            fontWeight="semibold"
-                            color={lineCalc ? "fg" : "fg.error"}
-                          >
-                            {lineCalc ? formatInr(lineCalc.amount) : "—"}
-                          </Text>
-                          {lineCalc && Number(lineCalc.discountAmount) > 0 && (
-                            <Text textStyle="xs" color="fg.muted">
-                              -{formatInr(lineCalc.discountAmount)}
-                            </Text>
-                          )}
-                        </Stack>
-                      </HStack>
-                    );
-                  })}
-                </Stack>
-                <Separator />
-                <HStack justify="space-between">
-                  <Text textStyle="md" color="fg.muted">
-                    {t.bills.subtotalLabel}
-                  </Text>
-                  <Text textStyle="md" fontWeight="medium">
-                    {formatInr(totals.subtotal)}
-                  </Text>
-                </HStack>
-                <HStack justify="space-between">
-                  <Text textStyle="md" color="fg.muted">
-                    {t.bills.totalDiscountLabel}
-                  </Text>
-                  <Text textStyle="md" fontWeight="medium">
-                    -{formatInr(totals.totalDiscount)}
-                  </Text>
-                </HStack>
-                <Separator />
-                <HStack justify="space-between">
-                  <Text textStyle="xl" fontWeight="semibold">
-                    {t.bills.grandTotalLabel}
-                  </Text>
-                  <Text textStyle="xl" fontWeight="bold">
-                    {formatInr(totals.totalAmount)}
-                  </Text>
-                </HStack>
-              </Stack>
+              <HStack justify="space-between" gap="3">
+                <Text textStyle="xl" fontWeight="semibold">
+                  {t.bills.grandTotalLabel}
+                </Text>
+                <Text textStyle="xl" fontWeight="bold">
+                  {formatInr(totals.totalAmount)}
+                </Text>
+              </HStack>
             </Card.Body>
           </Card.Root>
         </SimpleGrid>
 
-        {formError && (
+        {(formError || errors.items) && (
           <Alert.Root status="error" size="md">
             <Alert.Indicator />
-            <Alert.Title textStyle="sm">{formError}</Alert.Title>
+            <Alert.Title textStyle="sm">
+              {formError || t.bills.invalidItemsNotice}
+            </Alert.Title>
           </Alert.Root>
         )}
 

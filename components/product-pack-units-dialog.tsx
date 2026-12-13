@@ -7,7 +7,6 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Dialog,
@@ -23,11 +22,10 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Archive, ArchiveRestore, SquarePen, Trash2, X } from "lucide-react";
+import { SquarePen, Trash2, X } from "lucide-react";
 import {
   createPackUnit,
   deletePackUnit,
-  setPackUnitActive,
   updatePackUnit,
 } from "@/server/products";
 import { formatMessage, getLocalizedName } from "@/lib/i18n";
@@ -49,8 +47,6 @@ export interface PackUnitRow {
   nameBn: string | null;
   quantityInBase: string;
   rate: string;
-  isActive: boolean;
-  isInUse: boolean;
 }
 
 export interface ProductWithPacks {
@@ -85,7 +81,6 @@ export function ProductPackUnitsDialog({
   const [editingPack, setEditingPack] = useState<PackUnitRow | null>(null);
   const [rateManuallyEdited, setRateManuallyEdited] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [packToDelete, setPackToDelete] = useState<PackUnitRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -207,32 +202,6 @@ export function ProductPackUnitsDialog({
     router.refresh();
   }
 
-  async function handleTogglePackActive(pack: PackUnitRow) {
-    setTogglingId(pack.id);
-    const result = await setPackUnitActive({
-      id: pack.id,
-      isActive: !pack.isActive,
-    });
-    setTogglingId(null);
-
-    if (!result.success) {
-      toaster.create({
-        title: t.products.packStatusFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: pack.isActive
-        ? t.products.packArchivedToast
-        : t.products.packRestoredToast,
-      type: "success",
-    });
-    router.refresh();
-  }
-
   async function handleConfirmDeletePack() {
     if (!packToDelete) return;
     setIsDeleting(true);
@@ -340,9 +309,6 @@ export function ProductPackUnitsDialog({
                           <Table.ColumnHeader>
                             {t.products.packsColRate}
                           </Table.ColumnHeader>
-                          <Table.ColumnHeader>
-                            {t.common.status}
-                          </Table.ColumnHeader>
                           <Table.ColumnHeader textAlign="end">
                             {t.common.actions}
                           </Table.ColumnHeader>
@@ -351,7 +317,7 @@ export function ProductPackUnitsDialog({
                       <Table.Body>
                         {!product || product.packUnits.length === 0 ? (
                           <TableEmptyRow
-                            colSpan={5}
+                            colSpan={4}
                             size="sm"
                             message={t.products.packsEmpty}
                           />
@@ -378,16 +344,6 @@ export function ProductPackUnitsDialog({
                                   {formatInr(pack.rate)}
                                 </Text>
                               </Table.Cell>
-                              <Table.Cell>
-                                <Badge
-                                  colorPalette={pack.isActive ? "green" : "red"}
-                                  size="sm"
-                                >
-                                  {pack.isActive
-                                    ? t.common.statusActive
-                                    : t.common.statusArchived}
-                                </Badge>
-                              </Table.Cell>
                               <Table.Cell textAlign="end">
                                 <HStack justify="flex-end" gap="1">
                                   <IconButton
@@ -405,37 +361,9 @@ export function ProductPackUnitsDialog({
                                     type="button"
                                     variant="ghost"
                                     size="xs"
-                                    aria-label={
-                                      pack.isActive
-                                        ? t.common.archive
-                                        : t.common.restore
-                                    }
-                                    title={
-                                      pack.isActive
-                                        ? t.common.archive
-                                        : t.common.restore
-                                    }
-                                    loading={togglingId === pack.id}
-                                    onClick={() => handleTogglePackActive(pack)}
-                                  >
-                                    {pack.isActive ? (
-                                      <Archive size={14} />
-                                    ) : (
-                                      <ArchiveRestore size={14} />
-                                    )}
-                                  </IconButton>
-                                  <IconButton
-                                    type="button"
-                                    variant="ghost"
-                                    size="xs"
                                     colorPalette="red"
                                     aria-label={t.common.delete}
-                                    title={
-                                      pack.isInUse
-                                        ? t.products.cannotDeleteInUse
-                                        : t.common.delete
-                                    }
-                                    disabled={pack.isInUse}
+                                    title={t.common.delete}
                                     onClick={() => setPackToDelete(pack)}
                                   >
                                     <Trash2 size={14} />

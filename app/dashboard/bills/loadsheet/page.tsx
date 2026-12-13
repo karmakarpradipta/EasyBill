@@ -30,7 +30,7 @@ export default function BillsLoadsheetPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="10" w="64" />
           <Skeleton h="96" w="full" />
         </Stack>

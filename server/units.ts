@@ -33,11 +33,6 @@ const updateUnitSchema = unitFieldsSchema.extend({
   id: z.string().uuid("Invalid unit ID."),
 });
 
-const setUnitActiveSchema = z.object({
-  id: z.string().uuid("Invalid unit ID."),
-  isActive: z.boolean(),
-});
-
 const deleteUnitSchema = z.object({
   id: z.string().uuid("Invalid unit ID."),
 });
@@ -131,35 +126,6 @@ export async function updateUnit(input: {
     }
     return { success: false, message: "Could not update unit." };
   }
-}
-
-export async function setUnitActive(input: {
-  id: string;
-  isActive: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session) return { success: false, message: "Unauthorized" };
-
-  const parsed = setUnitActiveSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? "Invalid request.",
-    };
-  }
-
-  const updated = await db
-    .update(units)
-    .set({ isActive: parsed.data.isActive })
-    .where(eq(units.id, parsed.data.id))
-    .returning({ id: units.id });
-
-  if (updated.length === 0) {
-    return { success: false, message: "Unit not found." };
-  }
-
-  revalidatePath("/dashboard/units");
-  return { success: true };
 }
 
 export async function deleteUnit(id: string): Promise<ActionResult> {

@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, count, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
-import { billItems, productPackUnits, products, units } from "@/db/schema";
+import { productPackUnits, products, units } from "@/db/schema";
 import { getPgErrorCode } from "@/lib/db-errors";
 import { parseDecimalInput } from "@/lib/money";
 import { getSession } from "@/lib/session";
@@ -34,11 +34,6 @@ const productFieldsSchema = z.object({
 
 const updateProductSchema = productFieldsSchema.extend({
   id: z.string().uuid("Invalid product ID."),
-});
-
-const setActiveSchema = z.object({
-  id: z.string().uuid("Invalid record ID."),
-  isActive: z.boolean(),
 });
 
 const idSchema = z.object({
@@ -106,7 +101,6 @@ export async function createProduct(input: {
   const [baseUnit] = await db
     .select({
       id: units.id,
-      isActive: units.isActive,
       isSoftDeleted: units.isSoftDeleted,
     })
     .from(units)
@@ -115,16 +109,6 @@ export async function createProduct(input: {
 
   if (!baseUnit || baseUnit.isSoftDeleted) {
     return { success: false, message: "Selected base unit was not found." };
-  }
-
-  if (!baseUnit) {
-    return { success: false, message: "Selected base unit was not found." };
-  }
-  if (!baseUnit.isActive) {
-    return {
-      success: false,
-      message: "Selected base unit is archived. Choose an active unit.",
-    };
   }
 
   try {
@@ -214,35 +198,6 @@ export async function updateProduct(input: {
     }
     return { success: false, message: "Could not update product." };
   }
-}
-
-export async function setProductActive(input: {
-  id: string;
-  isActive: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session) return { success: false, message: "Unauthorized" };
-
-  const parsed = setActiveSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? "Invalid request.",
-    };
-  }
-
-  const updated = await db
-    .update(products)
-    .set({ isActive: parsed.data.isActive })
-    .where(eq(products.id, parsed.data.id))
-    .returning({ id: products.id });
-
-  if (updated.length === 0) {
-    return { success: false, message: "Product not found." };
-  }
-
-  revalidatePath("/dashboard/products");
-  return { success: true };
 }
 
 export async function deleteProduct(id: string): Promise<ActionResult> {
@@ -424,35 +379,6 @@ export async function updatePackUnit(input: {
   }
 }
 
-export async function setPackUnitActive(input: {
-  id: string;
-  isActive: boolean;
-}): Promise<ActionResult> {
-  const session = await getSession();
-  if (!session) return { success: false, message: "Unauthorized" };
-
-  const parsed = setActiveSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      success: false,
-      message: parsed.error.issues[0]?.message ?? "Invalid request.",
-    };
-  }
-
-  const updated = await db
-    .update(productPackUnits)
-    .set({ isActive: parsed.data.isActive })
-    .where(eq(productPackUnits.id, parsed.data.id))
-    .returning({ id: productPackUnits.id });
-
-  if (updated.length === 0) {
-    return { success: false, message: "Pack unit not found." };
-  }
-
-  revalidatePath("/dashboard/products");
-  return { success: true };
-}
-
 export async function deletePackUnit(id: string): Promise<ActionResult> {
   const session = await getSession();
   if (!session) return { success: false, message: "Unauthorized" };
@@ -460,18 +386,6 @@ export async function deletePackUnit(id: string): Promise<ActionResult> {
   const parsed = idSchema.safeParse({ id });
   if (!parsed.success) {
     return { success: false, message: "Invalid pack unit ID." };
-  }
-
-  const [{ total }] = await db
-    .select({ total: count() })
-    .from(billItems)
-    .where(eq(billItems.packUnitId, parsed.data.id));
-
-  if (total > 0) {
-    return {
-      success: false,
-      message: "This pack unit is used in bills and cannot be deleted. Archive it instead.",
-    };
   }
 
   try {
@@ -484,13 +398,13 @@ export async function deletePackUnit(id: string): Promise<ActionResult> {
       return { success: false, message: "Pack unit not found." };
     }
 
-    revalidatePath("/dashboard/products");
+    revalidateProductPaths();
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23503") {
       return {
         success: false,
-        message: "This pack unit is used in bills and cannot be deleted. Archive it instead.",
+        message: "Could not delete pack unit because it is still referenced.",
       };
     }
     return { success: false, message: "Could not delete pack unit." };

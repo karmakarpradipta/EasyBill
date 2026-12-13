@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { Heading, Skeleton, Stack } from "@chakra-ui/react";
+import { Skeleton, Stack } from "@chakra-ui/react";
+import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { getMessages, normalizeLanguage } from "@/lib/i18n";
 import { queryMarketsPage } from "@/lib/master-lists-query";
 import { parseListSearchParams } from "@/lib/pagination";
@@ -17,24 +18,19 @@ async function MarketsContent({
   ]);
   const lang = normalizeLanguage(session.user.language);
   const t = getMessages(lang);
-  const { q, status } = parseListSearchParams(rawParams);
+  const { q } = parseListSearchParams(rawParams);
 
-  const pageData = await queryMarketsPage({ q, status, lang });
+  const pageData = await queryMarketsPage({ q, lang });
 
   return (
-    <Stack gap="6" w="full">
-      <Heading as="h1" size="2xl">
-        {t.markets.title}
-      </Heading>
-
+    <PageShell header={<PageHeader title={t.markets.title} />}>
       <MarketsManager
         initialMarkets={pageData.items}
         initialNextCursor={pageData.nextCursor}
         initialHasMore={pageData.hasMore}
         query={q}
-        status={status}
       />
-    </Stack>
+    </PageShell>
   );
 }
 
@@ -46,7 +42,7 @@ export default function MarketsPage({
   return (
     <Suspense
       fallback={
-        <Stack gap="6" w="full">
+        <Stack gap="6" w="full" p={{ base: 4, md: 8 }}>
           <Skeleton h="8" w="40" />
           <Skeleton h="64" w="full" />
         </Stack>
