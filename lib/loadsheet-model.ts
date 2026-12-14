@@ -1,3 +1,4 @@
+import { resolveBusinessProfileText } from "@/lib/business-profile-shared";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
 import {
   formatDate,
@@ -69,7 +70,12 @@ function formatLoadsheetMarkets(data: LoadsheetData, lang: Language, fallback: s
 export function buildLoadsheetModel(data: LoadsheetData): LoadsheetModel {
   const lang = data.profile.billLanguage;
   const copy = getMessages(lang);
-  const companyName = data.profile.businessName?.trim() || "";
+  const companyName =
+    resolveBusinessProfileText(
+      data.profile.businessName,
+      data.profile.businessNameBn,
+      lang,
+    ) ?? "";
 
   const billNumbers = data.selectedBillNumbers;
   const maxVisibleBills = 8;

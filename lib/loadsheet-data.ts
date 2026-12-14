@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import {
   and,
   asc,
@@ -11,19 +12,21 @@ import { db } from "@/db/drizzle";
 import {
   billItems,
   bills,
-  markets,
   productPackUnits,
   products,
   units,
 } from "@/db/schema";
 import {
-  getOrCreateBusinessProfile,
+  getBusinessProfileSummary,
   type BusinessProfileData,
 } from "@/lib/business-profile";
-
-export const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+import { getBillFilterMarkets } from "@/lib/bills-query";
+import {
+  isValidCalendarDate,
+  ISO_DATE_REGEX,
+  UUID_REGEX,
+} from "@/lib/pagination";
+export { ISO_DATE_REGEX, UUID_REGEX } from "@/lib/pagination";
 
 export interface LoadsheetMarketOption {
   id: string;
@@ -73,12 +76,12 @@ function parseSelectedDates(input: {
       : input.dates.split(",");
     const valid = rawList
       .map((item) => item.trim())
-      .filter((item) => ISO_DATE_REGEX.test(item));
+      .filter((item) => ISO_DATE_REGEX.test(item) && isValidCalendarDate(item));
     return Array.from(new Set(valid)).sort();
   }
 
   const rawLegacy = (input.date ?? "").trim();
-  if (ISO_DATE_REGEX.test(rawLegacy)) {
+  if (ISO_DATE_REGEX.test(rawLegacy) && isValidCalendarDate(rawLegacy)) {
     return [rawLegacy];
   }
 
@@ -91,7 +94,7 @@ export function parseBillIds(input?: string[] | string | null): string[] {
   const valid = rawList
     .map((item) => item.trim())
     .filter((item) => UUID_REGEX.test(item));
-  return Array.from(new Set(valid));
+  return Array.from(new Set(valid)).slice(0, 100);
 }
 
 /**
@@ -112,43 +115,28 @@ export async function getLoadsheetData(input: {
   const rawMarket = (input.marketId ?? "").trim();
   const selectedMarketId = UUID_REGEX.test(rawMarket) ? rawMarket : "";
 
-  const [profile, marketRows] = await Promise.all([
-    getOrCreateBusinessProfile(),
-    db
-      .select({
-        id: markets.id,
-        name: markets.name,
-        nameBn: markets.nameBn,
-      })
-      .from(markets)
-      .where(eq(markets.isSoftDeleted, false))
-      .orderBy(asc(markets.name)),
-  ]);
+  const emptyInput =
+    (hasBillIdsInput && requestedBillIds.length === 0) ||
+    (!hasBillIdsInput && parsedDates.length === 0);
 
-  const mappedMarkets: LoadsheetMarketOption[] = marketRows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    nameBn: row.nameBn ?? null,
-  }));
+  if (emptyInput) {
+    const [profile, marketRows] = await Promise.all([
+      getBusinessProfileSummary(),
+      getBillFilterMarkets(),
+    ]);
 
-  const emptyResult = (): LoadsheetData => ({
-    profile,
-    selectedBillIds: [],
-    selectedBillNumbers: [],
-    selectedDates: parsedDates,
-    selectedMarketId,
-    selectedMarkets: [],
-    markets: mappedMarkets,
-    rows: [],
-    activeBillsCount: 0,
-    totalBillAmount: "0.00",
-  });
-
-  if (hasBillIdsInput && requestedBillIds.length === 0) {
-    return emptyResult();
-  }
-  if (!hasBillIdsInput && parsedDates.length === 0) {
-    return emptyResult();
+    return {
+      profile,
+      selectedBillIds: [],
+      selectedBillNumbers: [],
+      selectedDates: parsedDates,
+      selectedMarketId,
+      selectedMarkets: [],
+      markets: marketRows,
+      rows: [],
+      activeBillsCount: 0,
+      totalBillAmount: "0.00",
+    };
   }
 
   const billFilters: SQL[] = [eq(bills.isSoftDeleted, false)];
@@ -161,60 +149,54 @@ export async function getLoadsheetData(input: {
     }
   }
   const billWhereClause = and(...billFilters);
+  const groupKeyExpr = sql<string>`coalesce(${billItems.productId}::text, 'deleted:' || ${billItems.productName} || ':' || coalesce(${billItems.baseUnitName}, ${billItems.unitName}))`;
 
-  const [matchedBillRows, summaryRows, groupedRows] = await Promise.all([
-    db
-      .select({
-        id: bills.id,
-        billNumber: bills.billNumber,
-        billDate: bills.billDate,
-        marketId: bills.marketId,
-      })
-      .from(bills)
-      .where(billWhereClause)
-      .orderBy(desc(bills.billDate), asc(bills.billNumber)),
-    db
-      .select({
-        activeBillsCount: sql<number>`count(*)::int`,
-        totalBillAmount: sql<string>`coalesce(sum(${bills.totalAmount}), 0)::text`,
-      })
-      .from(bills)
-      .where(billWhereClause),
-    db
-      .select({
-        productId: sql<string>`coalesce(${billItems.productId}::text, 'deleted:' || ${billItems.productName} || ':' || coalesce(${billItems.baseUnitName}, ${billItems.unitName}))`,
-        rawProductId: billItems.productId,
-        productName: sql<string>`coalesce(${products.name}, ${billItems.productName})`,
-        productNameBn: sql<string | null>`coalesce(${products.nameBn}, ${billItems.productNameBn})`,
-        baseUnitName: sql<string>`coalesce(${units.name}, ${billItems.baseUnitName}, ${billItems.unitName})`,
-        baseUnitNameBn: sql<string | null>`coalesce(${units.nameBn}, ${billItems.baseUnitNameBn}, ${billItems.unitNameBn})`,
-        baseUnitSymbol: sql<string | null>`coalesce(${units.symbol}, ${billItems.baseUnitSymbol})`,
-        totalBaseQty: sql<string>`sum(${billItems.quantity} * ${billItems.conversionFactorSnapshot})::text`,
-        totalAmount: sql<string>`sum(${billItems.amount})::text`,
-        billCount: sql<number>`count(distinct ${billItems.billId})::int`,
-      })
-      .from(billItems)
-      .innerJoin(bills, eq(billItems.billId, bills.id))
-      .leftJoin(products, eq(billItems.productId, products.id))
-      .leftJoin(units, eq(products.baseUnitId, units.id))
-      .where(billWhereClause)
-      .groupBy(
-        billItems.productId,
-        billItems.productName,
-        billItems.productNameBn,
-        billItems.unitName,
-        billItems.unitNameBn,
-        billItems.baseUnitName,
-        billItems.baseUnitNameBn,
-        billItems.baseUnitSymbol,
-        products.name,
-        products.nameBn,
-        units.name,
-        units.nameBn,
-        units.symbol,
-      )
-      .orderBy(asc(sql`coalesce(${products.name}, ${billItems.productName})`))
-  ]);
+  const [profile, mappedMarkets, matchedBillRows, groupedRows] =
+    await Promise.all([
+      getBusinessProfileSummary(),
+      getBillFilterMarkets(),
+      db
+        .select({
+          id: bills.id,
+          billNumber: bills.billNumber,
+          billDate: bills.billDate,
+          marketId: bills.marketId,
+          totalAmount: bills.totalAmount,
+        })
+        .from(bills)
+        .where(billWhereClause)
+        .orderBy(desc(bills.billDate), asc(bills.billNumber)),
+      db
+        .select({
+          productId: groupKeyExpr,
+          rawProductId: billItems.productId,
+          productName: sql<string>`coalesce(${products.name}, max(${billItems.productName}))`,
+          productNameBn: sql<string | null>`coalesce(${products.nameBn}, max(${billItems.productNameBn}))`,
+          baseUnitName: sql<string>`coalesce(${units.name}, max(coalesce(${billItems.baseUnitName}, ${billItems.unitName})))`,
+          baseUnitNameBn: sql<string | null>`coalesce(${units.nameBn}, max(coalesce(${billItems.baseUnitNameBn}, ${billItems.unitNameBn})))`,
+          baseUnitSymbol: sql<string | null>`coalesce(${units.symbol}, max(${billItems.baseUnitSymbol}))`,
+          totalBaseQty: sql<string>`sum(${billItems.quantity} * ${billItems.conversionFactorSnapshot})::text`,
+          totalAmount: sql<string>`sum(${billItems.amount})::text`,
+          billCount: sql<number>`count(distinct ${billItems.billId})::int`,
+        })
+        .from(billItems)
+        .innerJoin(bills, eq(billItems.billId, bills.id))
+        .leftJoin(products, eq(billItems.productId, products.id))
+        .leftJoin(units, eq(products.baseUnitId, units.id))
+        .where(billWhereClause)
+        .groupBy(
+          groupKeyExpr,
+          billItems.productId,
+          products.name,
+          products.nameBn,
+          units.name,
+          units.nameBn,
+          units.symbol,
+        )
+        .orderBy(
+          asc(sql`coalesce(${products.name}, max(${billItems.productName}))`),
+        ),
+    ]);
 
   const productIds = Array.from(
     new Set(
@@ -233,7 +215,12 @@ export async function getLoadsheetData(input: {
             quantityInBase: productPackUnits.quantityInBase,
           })
           .from(productPackUnits)
-          .where(inArray(productPackUnits.productId, productIds))
+          .where(
+            and(
+              inArray(productPackUnits.productId, productIds),
+              eq(productPackUnits.isSoftDeleted, false),
+            ),
+          )
       : [];
 
   const packsByProduct = new Map<string, LoadsheetPackOption[]>();
@@ -260,7 +247,9 @@ export async function getLoadsheetData(input: {
     .map((id) => marketById.get(id))
     .filter((m): m is LoadsheetMarketOption => Boolean(m));
 
-  const summary = summaryRows[0];
+  const totalBillAmount = matchedBillRows
+    .reduce((acc, row) => acc.plus(row.totalAmount || "0"), new Decimal(0))
+    .toFixed(2);
 
   return {
     profile,
@@ -286,7 +275,7 @@ export async function getLoadsheetData(input: {
       totalAmount: row.totalAmount,
       billCount: Number(row.billCount ?? 0),
     })),
-    activeBillsCount: Number(summary?.activeBillsCount ?? 0),
-    totalBillAmount: summary?.totalBillAmount ?? "0.00",
+    activeBillsCount: matchedBillRows.length,
+    totalBillAmount,
   };
 }

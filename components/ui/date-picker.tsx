@@ -10,6 +10,7 @@ import {
   parseDate,
 } from "@chakra-ui/react";
 import { Calendar } from "lucide-react";
+import { useLanguage } from "@/components/language-provider";
 
 function toDateValues(isoDates: string[]) {
   return isoDates.flatMap((iso) => {
@@ -66,6 +67,8 @@ export function SingleDatePicker({
   portalRef?: React.RefObject<HTMLElement | null>;
   ariaLabel?: string;
 }) {
+  const { language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD-u-nu-latn" : "en-IN";
   const parsedValue = useMemo(
     () => (value ? toDateValues([value]) : []),
     [value],
@@ -74,7 +77,7 @@ export function SingleDatePicker({
   return (
     <DatePicker.Root
       size="lg"
-      locale="en-IN"
+      locale={locale}
       openOnClick
       value={parsedValue}
       disabled={disabled}
@@ -98,7 +101,12 @@ export function SingleDatePicker({
       </DatePicker.Control>
       <Portal container={portalRef}>
         <DatePicker.Positioner>
-          <DatePicker.Content>
+          <DatePicker.Content
+            bg={{ _light: "white", _dark: "gray.900" }}
+            borderWidth="1px"
+            borderColor="border"
+            shadow="lg"
+          >
             <DatePickerViews />
           </DatePicker.Content>
         </DatePicker.Positioner>
@@ -162,6 +170,8 @@ export function RangeDatePicker({
   portalRef?: React.RefObject<HTMLElement | null>;
   ariaLabel?: string;
 }) {
+  const { language } = useLanguage();
+  const locale = language === "bn" ? "bn-BD-u-nu-latn" : "en-IN";
   const propKey = `${fromDate}|${toDate}`;
   const [prevPropKey, setPrevPropKey] = useState(propKey);
   const [draftDates, setDraftDates] = useState<string[] | null>(null);
@@ -188,7 +198,8 @@ export function RangeDatePicker({
     <DatePicker.Root
       selectionMode="range"
       size="lg"
-      locale="en-IN"
+      locale={locale}
+      w="full"
       maxWidth="32rem"
       openOnClick
       value={parsedValue}
@@ -244,7 +255,15 @@ export function RangeDatePicker({
       </DatePicker.Control>
       <Portal container={portalRef}>
         <DatePicker.Positioner>
-          <DatePicker.Content maxW="100dvw" w="fit-content" overflow="auto">
+          <DatePicker.Content
+            maxW="100dvw"
+            w="fit-content"
+            overflow="auto"
+            bg={{ _light: "white", _dark: "gray.900" }}
+            borderWidth="1px"
+            borderColor="border"
+            shadow="lg"
+          >
             <Flex
               px={{ base: "3", sm: "4" }}
               py={{ base: "3", sm: "4" }}

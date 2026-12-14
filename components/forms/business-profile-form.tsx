@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm, useWatch } from "react-hook-form";
@@ -9,25 +9,33 @@ import {
   Alert,
   Box,
   Button,
+  Dialog,
   Field,
   FileUpload,
   Float,
   HStack,
+  IconButton,
   Image,
   Input,
+  Portal,
   RadioGroup,
   SimpleGrid,
   Stack,
+  Text,
   Textarea,
   useFileUploadContext,
   type FileUploadFileChangeDetails,
 } from "@chakra-ui/react";
-import { FileImage, X } from "lucide-react";
+import { FileImage, SquarePen, X } from "lucide-react";
 import { updateBusinessProfile } from "@/server/business-profile";
-import type { BusinessProfileData } from "@/lib/business-profile";
+import {
+  resolveBusinessProfileText,
+  type BusinessProfileData,
+} from "@/lib/business-profile-shared";
 import { formatMessage, LANGUAGE_OPTIONS } from "@/lib/i18n";
 import { useLanguage } from "@/components/language-provider";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 
 const MAX_LOGO_DIMENSION = 256;
 const MAX_LOGO_DATA_LENGTH = 280_000;
@@ -35,9 +43,11 @@ const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 interface BusinessProfileValues {
   businessName: string;
+  businessNameBn: string;
   phone: string;
   email: string;
   address: string;
+  addressBn: string;
   billPrefix: string;
   billLanguage: "en" | "bn";
   logoData: string | null;
@@ -46,9 +56,11 @@ interface BusinessProfileValues {
 function toFormValues(profile: BusinessProfileData): BusinessProfileValues {
   return {
     businessName: profile.businessName ?? "",
+    businessNameBn: profile.businessNameBn ?? "",
     phone: profile.phone ?? "",
     email: profile.email ?? "",
     address: profile.address ?? "",
+    addressBn: profile.addressBn ?? "",
     billPrefix: profile.billPrefix,
     billLanguage: profile.billLanguage,
     logoData: profile.logoData ?? null,
@@ -146,8 +158,9 @@ function BusinessLogoList({
             display="flex"
             alignItems="center"
             justifyContent="center"
-            boxSize="4"
-            p="2px"
+            boxSize="6"
+            rounded="full"
+            p="1"
             cursor="button"
             layerStyle="fill.solid"
           >
@@ -156,7 +169,7 @@ function BusinessLogoList({
               aria-label={removeLabel}
               onClick={onRemoveSavedLogo}
             >
-              <X />
+              <X size={14} />
             </button>
           </Box>
         </Float>
@@ -177,11 +190,12 @@ function BusinessLogoList({
           <FileUpload.ItemPreviewImage w="full" h="full" objectFit="contain" />
           <Float placement="top-end">
             <FileUpload.ItemDeleteTrigger
-              boxSize="4"
+              boxSize="6"
+              rounded="full"
               layerStyle="fill.solid"
               aria-label={removeLabel}
             >
-              <X />
+              <X size={14} />
             </FileUpload.ItemDeleteTrigger>
           </Float>
         </FileUpload.Item>
@@ -190,14 +204,21 @@ function BusinessLogoList({
   );
 }
 
-export function BusinessProfileForm({
+function BusinessProfileDialogBody({
   initialProfile,
+  onClose,
+  onSuccessClose,
+  onBusyChange,
 }: {
   initialProfile: BusinessProfileData;
+  onClose: () => void;
+  onSuccessClose: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const { t } = useLanguage();
   const [logoFiles, setLogoFiles] = useState<File[]>([]);
+  const [logoError, setLogoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isProcessingLogo, setIsProcessingLogo] = useState(false);
 
@@ -205,6 +226,7 @@ export function BusinessProfileForm({
     () =>
       z.object({
         businessName: z.string().trim().max(150),
+        businessNameBn: z.string().trim().max(150),
         phone: z.string().trim().max(40),
         email: z
           .string()
@@ -215,6 +237,7 @@ export function BusinessProfileForm({
             t.validation.invalidEmail,
           ),
         address: z.string().trim().max(500),
+        addressBn: z.string().trim().max(500),
         billPrefix: z
           .string()
           .trim()
@@ -249,15 +272,22 @@ export function BusinessProfileForm({
     timeZone: "Asia/Kolkata",
   }).format(new Date());
   const exampleBillNumber = `${previewPrefix}-${nowIst.slice(2, 4)}-${nowIst.slice(5, 7)}-00001`;
+  const isBusy = isSubmitting || isProcessingLogo;
+
+  useEffect(() => {
+    onBusyChange(isBusy);
+    return () => onBusyChange(false);
+  }, [isBusy, onBusyChange]);
 
   async function handleLogoChange(details: FileUploadFileChangeDetails) {
     if (details.rejectedFiles.length > 0) {
-      setFormError(t.businessProfile.logoInvalidType);
+      setLogoError(t.businessProfile.logoInvalidType);
       return;
     }
 
     const file = details.acceptedFiles[0];
     if (!file) {
+      setLogoError(null);
       setLogoFiles([]);
       setValue("logoData", null, { shouldDirty: true });
       return;
@@ -269,11 +299,12 @@ export function BusinessProfileForm({
 
     if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
       setLogoFiles([]);
-      setFormError(t.businessProfile.logoInvalidType);
+      setLogoError(t.businessProfile.logoInvalidType);
       return;
     }
 
     setLogoFiles([file]);
+    setLogoError(null);
     setFormError(null);
     setIsProcessingLogo(true);
     try {
@@ -281,7 +312,7 @@ export function BusinessProfileForm({
       setValue("logoData", dataUrl, { shouldDirty: true });
     } catch {
       setLogoFiles([]);
-      setFormError(t.businessProfile.logoProcessFailed);
+      setLogoError(t.businessProfile.logoProcessFailed);
     } finally {
       setIsProcessingLogo(false);
     }
@@ -307,13 +338,40 @@ export function BusinessProfileForm({
       title: t.businessProfile.updatedTitle,
       type: "success",
     });
+    onSuccessClose();
     router.refresh();
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} noValidate>
-      <Stack gap="5">
-        <Field.Root>
+    <>
+      <Dialog.Header
+        px="6"
+        py="4"
+        borderBottomWidth="1px"
+        alignItems="center"
+        justifyContent="space-between"
+      >
+        <Dialog.Title textStyle="xl">
+          {t.businessProfile.modalTitle}
+        </Dialog.Title>
+        <Tooltip content={t.common.close}>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t.common.close}
+            disabled={isBusy}
+            onClick={onClose}
+          >
+            <X size={18} />
+          </IconButton>
+        </Tooltip>
+      </Dialog.Header>
+
+      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        <Dialog.Body px="6" py="6">
+          <Stack gap="5">
+        <Field.Root invalid={!!logoError}>
           <Field.Label textStyle="md">
             {t.businessProfile.logoLabel}
           </Field.Label>
@@ -326,7 +384,7 @@ export function BusinessProfileForm({
           >
             <FileUpload.HiddenInput />
             <FileUpload.Trigger asChild>
-              <Button variant="outline" size="sm" loading={isProcessingLogo}>
+              <Button variant="outline" size="md" loading={isProcessingLogo}>
                 <FileImage />
                 {watchedLogoData
                   ? t.businessProfile.changeLogo
@@ -337,27 +395,46 @@ export function BusinessProfileForm({
               savedLogoData={watchedLogoData}
               logoAlt={t.businessProfile.logoAlt}
               removeLabel={t.businessProfile.removeLogo}
-              onRemoveSavedLogo={() =>
-                setValue("logoData", null, { shouldDirty: true })
-              }
+              onRemoveSavedLogo={() => {
+                setLogoError(null);
+                setValue("logoData", null, { shouldDirty: true });
+              }}
             />
           </FileUpload.Root>
+          <Field.ErrorText textStyle="sm">{logoError}</Field.ErrorText>
         </Field.Root>
 
-        <Field.Root invalid={!!errors.businessName}>
-          <Field.Label textStyle="md">
-            {t.businessProfile.businessNameLabel}
-          </Field.Label>
-          <Input
-            size="lg"
-            type="text"
-            placeholder={t.businessProfile.businessNamePlaceholder}
-            {...register("businessName")}
-          />
-          <Field.ErrorText textStyle="sm">
-            {errors.businessName?.message}
-          </Field.ErrorText>
-        </Field.Root>
+        <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
+          <Field.Root invalid={!!errors.businessName}>
+            <Field.Label textStyle="md">
+              {t.businessProfile.businessNameLabel}
+            </Field.Label>
+            <Input
+              size="lg"
+              type="text"
+              placeholder={t.businessProfile.businessNamePlaceholder}
+              {...register("businessName")}
+            />
+            <Field.ErrorText textStyle="sm">
+              {errors.businessName?.message}
+            </Field.ErrorText>
+          </Field.Root>
+
+          <Field.Root invalid={!!errors.businessNameBn}>
+            <Field.Label textStyle="md">
+              {t.businessProfile.businessNameBnLabel}
+            </Field.Label>
+            <Input
+              size="lg"
+              type="text"
+              placeholder={t.businessProfile.businessNameBnPlaceholder}
+              {...register("businessNameBn")}
+            />
+            <Field.ErrorText textStyle="sm">
+              {errors.businessNameBn?.message}
+            </Field.ErrorText>
+          </Field.Root>
+        </SimpleGrid>
 
         <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
           <Field.Root invalid={!!errors.phone}>
@@ -391,20 +468,37 @@ export function BusinessProfileForm({
           </Field.Root>
         </SimpleGrid>
 
-        <Field.Root invalid={!!errors.address}>
-          <Field.Label textStyle="md">
-            {t.businessProfile.addressLabel}
-          </Field.Label>
-          <Textarea
-            size="lg"
-            rows={2}
-            placeholder={t.businessProfile.addressPlaceholder}
-            {...register("address")}
-          />
-          <Field.ErrorText textStyle="sm">
-            {errors.address?.message}
-          </Field.ErrorText>
-        </Field.Root>
+        <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
+          <Field.Root invalid={!!errors.address}>
+            <Field.Label textStyle="md">
+              {t.businessProfile.addressLabel}
+            </Field.Label>
+            <Textarea
+              size="lg"
+              rows={2}
+              placeholder={t.businessProfile.addressPlaceholder}
+              {...register("address")}
+            />
+            <Field.ErrorText textStyle="sm">
+              {errors.address?.message}
+            </Field.ErrorText>
+          </Field.Root>
+
+          <Field.Root invalid={!!errors.addressBn}>
+            <Field.Label textStyle="md">
+              {t.businessProfile.addressBnLabel}
+            </Field.Label>
+            <Textarea
+              size="lg"
+              rows={2}
+              placeholder={t.businessProfile.addressBnPlaceholder}
+              {...register("addressBn")}
+            />
+            <Field.ErrorText textStyle="sm">
+              {errors.addressBn?.message}
+            </Field.ErrorText>
+          </Field.Root>
+        </SimpleGrid>
 
         <SimpleGrid columns={{ base: 1, md: 2 }} gap="4" alignItems="start">
           <Field.Root invalid={!!errors.billPrefix}>
@@ -470,8 +564,25 @@ export function BusinessProfileForm({
             <Alert.Title textStyle="sm">{formError}</Alert.Title>
           </Alert.Root>
         )}
+          </Stack>
+        </Dialog.Body>
 
-        <HStack justify="flex-start">
+        <Dialog.Footer
+          px="6"
+          py="4"
+          borderTopWidth="1px"
+          justifyContent="flex-end"
+          gap="3"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            disabled={isBusy}
+            onClick={onClose}
+          >
+            {t.common.cancel}
+          </Button>
           <Button
             type="submit"
             size="lg"
@@ -480,8 +591,158 @@ export function BusinessProfileForm({
           >
             {t.businessProfile.saveChanges}
           </Button>
-        </HStack>
+        </Dialog.Footer>
+      </form>
+    </>
+  );
+}
+
+/**
+ * Displays a compact summary of the active Business Profile on `/dashboard/settings`
+ * and opens a scrollable modal dialog to edit logo, contact details, prefix, and bill language.
+ */
+export function BusinessProfileForm({
+  initialProfile,
+}: {
+  initialProfile: BusinessProfileData;
+}) {
+  const { t } = useLanguage();
+  const [isOpen, setIsOpen] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const billLanguageLabel =
+    LANGUAGE_OPTIONS.find((opt) => opt.value === initialProfile.billLanguage)
+      ?.label ?? initialProfile.billLanguage;
+  const displayedBusinessName = resolveBusinessProfileText(
+    initialProfile.businessName,
+    initialProfile.businessNameBn,
+    initialProfile.billLanguage,
+  );
+  const displayedAddress = resolveBusinessProfileText(
+    initialProfile.address,
+    initialProfile.addressBn,
+    initialProfile.billLanguage,
+  );
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen && isBusy) return;
+    setIsOpen(nextOpen);
+  }
+
+  return (
+    <>
+      <Stack gap="4" align="flex-start">
+        {initialProfile.logoData && (
+          <Box
+            bg="bg"
+            borderRadius="l2"
+            borderWidth="1px"
+            display="flex"
+            alignItems="center"
+            justifyContent="center"
+            boxSize="16"
+            p="1.5"
+          >
+            <Image
+              src={initialProfile.logoData}
+              alt={t.businessProfile.logoAlt}
+              w="full"
+              h="full"
+              objectFit="contain"
+            />
+          </Box>
+        )}
+
+        <Stack gap="2">
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.businessNameSummaryLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {displayedBusinessName || t.businessProfile.notSet}
+            </Text>
+          </Text>
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.phoneLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {initialProfile.phone || t.businessProfile.notSet}
+            </Text>
+          </Text>
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.emailLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {initialProfile.email || t.businessProfile.notSet}
+            </Text>
+          </Text>
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.addressSummaryLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {displayedAddress || t.businessProfile.notSet}
+            </Text>
+          </Text>
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.billPrefixLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {initialProfile.billPrefix}
+            </Text>
+          </Text>
+          <Text textStyle="md">
+            <Text as="span" color="fg.muted">
+              {t.businessProfile.billLanguageLabel}:{" "}
+            </Text>
+            <Text as="span" fontWeight="medium">
+              {billLanguageLabel}
+            </Text>
+          </Text>
+        </Stack>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="md"
+          onClick={() => setIsOpen(true)}
+        >
+          <SquarePen size={16} />
+          {t.businessProfile.editButton}
+        </Button>
       </Stack>
-    </form>
+
+      <Dialog.Root
+        open={isOpen}
+        onOpenChange={(details) => handleDialogOpenChange(details.open)}
+        placement="center"
+        scrollBehavior="inside"
+        size="lg"
+      >
+        <Portal>
+          <Dialog.Backdrop />
+          <Dialog.Positioner p="4">
+            <Dialog.Content
+              rounded="xl"
+              bg={{ _light: "white", _dark: "gray.900" }}
+              borderWidth="1px"
+              borderColor="border"
+            >
+              {isOpen && (
+                <BusinessProfileDialogBody
+                  initialProfile={initialProfile}
+                  onClose={() => handleDialogOpenChange(false)}
+                  onSuccessClose={() => setIsOpen(false)}
+                  onBusyChange={setIsBusy}
+                />
+              )}
+            </Dialog.Content>
+          </Dialog.Positioner>
+        </Portal>
+      </Dialog.Root>
+    </>
   );
 }

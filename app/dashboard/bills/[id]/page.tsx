@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { Skeleton, Stack } from "@chakra-ui/react";
 import { getBillDetail } from "@/lib/bill-form-data";
-import { getOrCreateBusinessProfile } from "@/lib/business-profile";
+import { getBusinessProfileSummary } from "@/lib/business-profile";
 import { requireSession } from "@/lib/session";
 import { BillPrintView } from "@/components/bill-print-view";
 
@@ -14,16 +14,16 @@ async function BillDetailContent({
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
-  await requireSession();
-  const { id } = await paramsPromise;
+  const [, { id }, businessProfile] = await Promise.all([
+    requireSession(),
+    paramsPromise,
+    getBusinessProfileSummary(),
+  ]);
   if (!UUID_REGEX.test(id)) {
     notFound();
   }
 
-  const [bill, businessProfile] = await Promise.all([
-    getBillDetail(id),
-    getOrCreateBusinessProfile(),
-  ]);
+  const bill = await getBillDetail(id);
 
   if (!bill) {
     notFound();

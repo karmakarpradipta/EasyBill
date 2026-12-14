@@ -17,8 +17,10 @@ import { LanguageSelector } from "@/components/ui/language-selector";
 import { PageSection } from "@/components/ui/page-section";
 
 async function SettingsContent() {
-  const session = await requireSession();
-  const profile = await getOrCreateBusinessProfile();
+  const [session, profile] = await Promise.all([
+    requireSession(),
+    getOrCreateBusinessProfile(),
+  ]);
   const t = getMessages(session.user.language);
 
   return (

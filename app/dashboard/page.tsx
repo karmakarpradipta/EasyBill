@@ -1,67 +1,36 @@
 import { Suspense } from "react";
-import { and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { cacheLife, cacheTag } from "next/cache";
+import { desc, eq, sql } from "drizzle-orm";
 import { SimpleGrid, Skeleton, Stack } from "@chakra-ui/react";
 import { db } from "@/db/drizzle";
-import { bills, customers, markets, products, units } from "@/db/schema";
-import { formatDate, getLocalizedName, normalizeLanguage } from "@/lib/i18n";
-import { getTodayIsoDate } from "@/lib/money";
+import { bills } from "@/db/schema";
+import {
+  formatDate,
+  getLocalizedName,
+  normalizeLanguage,
+  type Language,
+} from "@/lib/i18n";
 import { requireSession } from "@/lib/session";
 import {
   DashboardOverview,
   type RecentBillRow,
 } from "@/components/dashboard-overview";
 
-async function DashboardContent() {
-  const session = await requireSession();
-  const lang = normalizeLanguage(session.user.language);
-  const today = getTodayIsoDate();
-  const monthStart = `${today.slice(0, 7)}-01`;
+async function getCachedDashboardOverview(lang: Language) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("dashboard-overview");
 
-  const [
-    todayRows,
-    monthRows,
-    customersCountRows,
-    productsCountRows,
-    unitsCountRows,
-    marketsCountRows,
-    recentBillRows,
-  ] = await Promise.all([
+  const [countsRows, recentBillRows] = await Promise.all([
     db
       .select({
-        count: sql<number>`count(*)::int`,
-        total: sql<string>`coalesce(sum(${bills.totalAmount}), 0)::text`,
+        activeBillsCount: sql<number>`(select count(*)::int from "bills" where "is_soft_deleted" = false)`,
+        activeCustomersCount: sql<number>`(select count(*)::int from "customers" where "is_soft_deleted" = false)`,
+        activeProductsCount: sql<number>`(select count(*)::int from "products" where "is_soft_deleted" = false)`,
+        activeUnitsCount: sql<number>`(select count(*)::int from "units" where "is_soft_deleted" = false)`,
+        activeMarketsCount: sql<number>`(select count(*)::int from "markets" where "is_soft_deleted" = false)`,
       })
-      .from(bills)
-      .where(and(eq(bills.billDate, today), eq(bills.isSoftDeleted, false))),
-    db
-      .select({
-        count: sql<number>`count(*)::int`,
-        total: sql<string>`coalesce(sum(${bills.totalAmount}), 0)::text`,
-      })
-      .from(bills)
-      .where(
-        and(
-          gte(bills.billDate, monthStart),
-          lte(bills.billDate, today),
-          eq(bills.isSoftDeleted, false),
-        ),
-      ),
-    db
-      .select({ total: count() })
-      .from(customers)
-      .where(eq(customers.isSoftDeleted, false)),
-    db
-      .select({ total: count() })
-      .from(products)
-      .where(eq(products.isSoftDeleted, false)),
-    db
-      .select({ total: count() })
-      .from(units)
-      .where(eq(units.isSoftDeleted, false)),
-    db
-      .select({ total: count() })
-      .from(markets)
-      .where(eq(markets.isSoftDeleted, false)),
+      .from(sql`(select 1) as _dashboard_counts`),
     db
       .select({
         id: bills.id,
@@ -79,6 +48,7 @@ async function DashboardContent() {
       .limit(5),
   ]);
 
+  const counts = countsRows[0];
   const recentBills: RecentBillRow[] = recentBillRows.map((row) => ({
     id: row.id,
     billNumber: row.billNumber,
@@ -88,19 +58,26 @@ async function DashboardContent() {
     totalAmount: row.totalAmount,
   }));
 
+  return {
+    activeBillsCount: counts?.activeBillsCount ?? 0,
+    activeCustomersCount: counts?.activeCustomersCount ?? 0,
+    activeProductsCount: counts?.activeProductsCount ?? 0,
+    activeUnitsCount: counts?.activeUnitsCount ?? 0,
+    activeMarketsCount: counts?.activeMarketsCount ?? 0,
+    recentBills,
+  };
+}
+
+async function DashboardContent() {
+  const session = await requireSession();
+  const lang = normalizeLanguage(session.user.language);
+  const overview = await getCachedDashboardOverview(lang);
+
   return (
     <DashboardOverview
       data={{
         userName: session.user.name,
-        todayTotal: todayRows[0]?.total ?? "0.00",
-        todayCount: Number(todayRows[0]?.count ?? 0),
-        monthTotal: monthRows[0]?.total ?? "0.00",
-        monthCount: Number(monthRows[0]?.count ?? 0),
-        activeCustomersCount: customersCountRows[0]?.total ?? 0,
-        activeProductsCount: productsCountRows[0]?.total ?? 0,
-        activeUnitsCount: unitsCountRows[0]?.total ?? 0,
-        activeMarketsCount: marketsCountRows[0]?.total ?? 0,
-        recentBills,
+        ...overview,
       }}
     />
   );

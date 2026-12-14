@@ -3,9 +3,11 @@
 import { Box, Flex, Stack, Text } from "@chakra-ui/react";
 import type { LoadsheetModel } from "@/lib/loadsheet-model";
 
-const OUTER_BORDER = "#1F2937";
-const INNER_BORDER = "#D1D5DB";
-const ROW_BORDER = "#E5E7EB";
+const OUTER_BORDER_COLOR = { _light: "#000000", _dark: "gray.600" };
+const INNER_BORDER_COLOR = { _light: "#000000", _dark: "gray.700" };
+const ROW_BORDER_COLOR = { _light: "#000000", _dark: "gray.800" };
+const SHEET_BG = { _light: "white", _dark: "gray.900" };
+const SHEET_TEXT = { _light: "#000000", _dark: "gray.100" };
 
 const COL_SL_W = "6%";
 const COL_PRODUCT_W = "32%";
@@ -16,21 +18,24 @@ const COL_AMOUNT_W = "15%";
 /**
  * Paper-styled React view of the A4 Delivery Loadsheet matching `LoadsheetPdfDocument`
  * 1:1 with a single continuous outer frame, 5-column breakdown grid, and totals.
+ * Adapts smoothly to dark mode on screen while generated PDFs remain black-on-white.
  */
 export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
   const { copy } = model;
+  const isBengali = /[\u0980-\u09FF]/.test(copy.loadsheet.printTitle);
 
   return (
     <Box
-      bg="white"
-      color="#111827"
-      border="1px solid"
-      borderColor={OUTER_BORDER}
+      bg={SHEET_BG}
+      color={SHEET_TEXT}
+      borderWidth="1px"
+      borderStyle="solid"
+      borderColor={OUTER_BORDER_COLOR}
       w="full"
       maxW="794px"
       mx="auto"
       boxShadow="sm"
-      fontSize="13px"
+      fontSize="13.5px"
       lineHeight="1.35"
     >
       {/* Top title strip inside outer frame */}
@@ -39,15 +44,16 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
         justify="center"
         px="4"
         py="2"
-        borderBottom="1px solid"
-        borderColor={INNER_BORDER}
+        borderBottomWidth="1px"
+        borderBottomStyle="solid"
+        borderColor={INNER_BORDER_COLOR}
       >
         <Text
-          fontSize="14px"
+          fontSize="15px"
           fontWeight="700"
-          letterSpacing="0.08em"
+          letterSpacing={isBengali ? "0" : "0.08em"}
           textAlign="center"
-          color="#111827"
+          color={SHEET_TEXT}
         >
           {copy.loadsheet.printTitle}
         </Text>
@@ -56,40 +62,43 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
       {/* Two-column metadata & data-only summary strip */}
       <Flex
         direction={{ base: "column", sm: "row" }}
-        borderBottom="1px solid"
-        borderColor={INNER_BORDER}
+        borderBottomWidth="1px"
+        borderBottomStyle="solid"
+        borderColor={INNER_BORDER_COLOR}
       >
         <Stack
           w={{ base: "full", sm: "56%" }}
           px="3.5"
           py="2.5"
           gap="1.5"
-          borderRight={{ base: "none", sm: "1px solid" }}
-          borderBottom={{ base: "1px solid", sm: "none" }}
-          borderColor={INNER_BORDER}
+          borderRightWidth={{ base: "0", sm: "1px" }}
+          borderRightStyle="solid"
+          borderBottomWidth={{ base: "1px", sm: "0" }}
+          borderBottomStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
         >
           <Flex justify="space-between" gap="3" align="flex-start">
-            <Text fontSize="12px" color="#4B5563" flexShrink={0}>
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT} flexShrink={0}>
               {copy.loadsheet.dateLabel}:
             </Text>
-            <Text fontSize="12px" fontWeight="600" color="#111827" textAlign="right">
+            <Text fontSize="13px" fontWeight="600" color={SHEET_TEXT} textAlign="right">
               {model.formattedDates}
             </Text>
           </Flex>
           <Flex justify="space-between" gap="3" align="flex-start">
-            <Text fontSize="12px" color="#4B5563" flexShrink={0}>
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT} flexShrink={0}>
               {copy.loadsheet.marketLabel}:
             </Text>
-            <Text fontSize="12px" fontWeight="600" color="#111827" textAlign="right">
+            <Text fontSize="13px" fontWeight="600" color={SHEET_TEXT} textAlign="right">
               {model.marketLabelText}
             </Text>
           </Flex>
           {model.selectedBillsSummary && (
             <Flex justify="space-between" gap="3" align="flex-start">
-              <Text fontSize="12px" color="#4B5563" flexShrink={0}>
+              <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT} flexShrink={0}>
                 {copy.loadsheet.selectedBillsLabel}:
               </Text>
-              <Text fontSize="11.5px" color="#374151" textAlign="right">
+              <Text fontSize="12.5px" color={SHEET_TEXT} textAlign="right">
                 {model.selectedBillsSummary}
               </Text>
             </Flex>
@@ -98,26 +107,26 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
 
         <Stack w={{ base: "full", sm: "44%" }} px="3.5" py="2.5" gap="1.5">
           <Flex justify="space-between" gap="3" align="baseline">
-            <Text fontSize="12px" color="#4B5563">
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
               {copy.loadsheet.billsCountLabel}:
             </Text>
-            <Text fontSize="12.5px" fontWeight="700" color="#111827">
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
               {model.activeBillsCount}
             </Text>
           </Flex>
           <Flex justify="space-between" gap="3" align="baseline">
-            <Text fontSize="12px" color="#4B5563">
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
               {copy.loadsheet.itemsCountLabel}:
             </Text>
-            <Text fontSize="12.5px" fontWeight="700" color="#111827">
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
               {model.uniqueItemsCount}
             </Text>
           </Flex>
           <Flex justify="space-between" gap="3" align="baseline">
-            <Text fontSize="12px" color="#4B5563">
+            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
               {copy.loadsheet.totalAmountLabel}:
             </Text>
-            <Text fontSize="13px" fontWeight="700" color="#111827">
+            <Text fontSize="13.5px" fontWeight="700" color={SHEET_TEXT}>
               {model.totalBillAmountFormatted}
             </Text>
           </Flex>
@@ -129,17 +138,20 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
         <Box minW="620px">
           {/* Table Header */}
           <Flex
-            borderBottom="1px solid"
-            borderColor={INNER_BORDER}
+            borderBottomWidth="1px"
+            borderBottomStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             fontWeight="700"
-            fontSize="12px"
+            fontSize="13px"
+            color={SHEET_TEXT}
           >
             <Box
               w={COL_SL_W}
               px="2"
               py="2"
-              borderRight="1px solid"
-              borderColor={INNER_BORDER}
+              borderRightWidth="1px"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               textAlign="center"
             >
               {copy.loadsheet.colPrintSl}
@@ -148,8 +160,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               w={COL_PRODUCT_W}
               px="2.5"
               py="2"
-              borderRight="1px solid"
-              borderColor={INNER_BORDER}
+              borderRightWidth="1px"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
             >
               {copy.loadsheet.colProduct}
             </Box>
@@ -157,8 +170,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               w={COL_BREAKDOWN_W}
               px="2.5"
               py="2"
-              borderRight="1px solid"
-              borderColor={INNER_BORDER}
+              borderRightWidth="1px"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
             >
               {copy.loadsheet.colPackBreakdown}
             </Box>
@@ -166,8 +180,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               w={COL_BILLS_W}
               px="2"
               py="2"
-              borderRight="1px solid"
-              borderColor={INNER_BORDER}
+              borderRightWidth="1px"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               textAlign="center"
             >
               {copy.loadsheet.colBillCount}
@@ -183,10 +198,11 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               px="4"
               py="6"
               textAlign="center"
-              borderBottom="1px solid"
-              borderColor={INNER_BORDER}
+              borderBottomWidth="1px"
+              borderBottomStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
             >
-              <Text fontSize="12.5px" color="#4B5563">
+              <Text fontSize="13px" color={SHEET_TEXT}>
                 {copy.loadsheet.emptyForFilter}
               </Text>
             </Box>
@@ -196,20 +212,23 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               return (
                 <Flex
                   key={row.productId}
-                  borderBottom="1px solid"
-                  borderColor={isLast ? INNER_BORDER : ROW_BORDER}
-                  fontSize="12.5px"
+                  borderBottomWidth={isLast ? "1px" : "0.5px"}
+                  borderBottomStyle="solid"
+                  borderColor={isLast ? INNER_BORDER_COLOR : ROW_BORDER_COLOR}
+                  fontSize="13px"
+                  color={SHEET_TEXT}
                   align="stretch"
                 >
                   <Flex
                     w={COL_SL_W}
                     px="2"
                     py="2"
-                    borderRight="1px solid"
-                    borderColor={INNER_BORDER}
+                    borderRightWidth="1px"
+                    borderRightStyle="solid"
+                    borderColor={INNER_BORDER_COLOR}
                     justify="center"
                     align="center"
-                    color="#4B5563"
+                    color={SHEET_TEXT}
                   >
                     {row.position}
                   </Flex>
@@ -217,8 +236,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
                     w={COL_PRODUCT_W}
                     px="2.5"
                     py="2"
-                    borderRight="1px solid"
-                    borderColor={INNER_BORDER}
+                    borderRightWidth="1px"
+                    borderRightStyle="solid"
+                    borderColor={INNER_BORDER_COLOR}
                     align="center"
                     fontWeight="600"
                   >
@@ -228,8 +248,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
                     w={COL_BREAKDOWN_W}
                     px="2.5"
                     py="2"
-                    borderRight="1px solid"
-                    borderColor={INNER_BORDER}
+                    borderRightWidth="1px"
+                    borderRightStyle="solid"
+                    borderColor={INNER_BORDER_COLOR}
                     align="center"
                     fontWeight="600"
                   >
@@ -239,11 +260,12 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
                     w={COL_BILLS_W}
                     px="2"
                     py="2"
-                    borderRight="1px solid"
-                    borderColor={INNER_BORDER}
+                    borderRightWidth="1px"
+                    borderRightStyle="solid"
+                    borderColor={INNER_BORDER_COLOR}
                     justify="center"
                     align="center"
-                    color="#374151"
+                    color={SHEET_TEXT}
                   >
                     {row.billCount}
                   </Flex>
@@ -264,17 +286,20 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
 
           {/* Grand Total Row */}
           <Flex
-            borderBottom="1px solid"
-            borderColor={INNER_BORDER}
+            borderBottomWidth="1px"
+            borderBottomStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             fontWeight="700"
-            fontSize="13px"
+            fontSize="14px"
+            color={SHEET_TEXT}
           >
             <Box
               w="85%"
               px="2.5"
               py="2"
-              borderRight="1px solid"
-              borderColor={INNER_BORDER}
+              borderRightWidth="1px"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               textAlign="right"
             >
               {copy.loadsheet.grandTotalLabel}
@@ -292,10 +317,13 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
         gap="1.5"
         px="3.5"
         py="2.5"
-        fontSize="12px"
+        fontSize="13px"
+        color={SHEET_TEXT}
       >
-        <Text color="#4B5563">{copy.bills.amountInWordsLabel}</Text>
-        <Text fontWeight="700" color="#111827">
+        <Text fontWeight="700" color={SHEET_TEXT}>
+          {copy.bills.amountInWordsLabel}
+        </Text>
+        <Text fontWeight="700" color={SHEET_TEXT}>
           {model.amountInWords}
         </Text>
       </Flex>

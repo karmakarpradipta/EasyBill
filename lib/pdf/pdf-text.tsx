@@ -20,12 +20,26 @@ function renderMixedRuns(text: string): ReactNode {
     return (
       <Text
         key={index}
-        style={{ fontFamily: isBengali ? "NotoSansBengali" : "NotoSans" }}
+        style={
+          isBengali
+            ? { fontFamily: "NotoSansBengali", letterSpacing: 0 }
+            : { fontFamily: "NotoSans" }
+        }
       >
         {part}
       </Text>
     );
   });
+}
+
+function hasBengaliText(node: ReactNode): boolean {
+  if (typeof node === "string") {
+    return BENGALI_CHAR_REGEX.test(node);
+  }
+  if (Array.isArray(node)) {
+    return node.some(hasBengaliText);
+  }
+  return false;
 }
 
 function mapPdfChildren(node: ReactNode): ReactNode {
@@ -48,9 +62,13 @@ function mapPdfChildren(node: ReactNode): ReactNode {
  * for Bengali script (`U+0980..U+09FF`) and `NotoSans` for INR (`₹`), Latin, and `0-9`.
  */
 export function PdfText({ children, style, ...rest }: PdfTextProps) {
-  const baseStyle: PdfTextProps["style"] = style
-    ? [{ fontFamily: "NotoSans" }, style]
-    : { fontFamily: "NotoSans" };
+  // Zero out letterSpacing on Bengali runs so textkit never adds xAdvance
+  // gaps after zero-advance conjunct marks or vowel signs.
+  const baseStyle: PdfTextProps["style"] = [
+    { fontFamily: "NotoSans" },
+    style,
+    hasBengaliText(children) ? { letterSpacing: 0 } : undefined,
+  ];
 
   return (
     <Text style={baseStyle} {...rest}>

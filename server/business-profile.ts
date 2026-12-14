@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -24,10 +24,22 @@ const updateBusinessProfileSchema = z.object({
     .max(150, "Business name must be 150 characters or fewer.")
     .optional()
     .nullable(),
+  businessNameBn: z
+    .string()
+    .trim()
+    .max(150, "Bengali business name must be 150 characters or fewer.")
+    .optional()
+    .nullable(),
   address: z
     .string()
     .trim()
     .max(500, "Address must be 500 characters or fewer.")
+    .optional()
+    .nullable(),
+  addressBn: z
+    .string()
+    .trim()
+    .max(500, "Bengali address must be 500 characters or fewer.")
     .optional()
     .nullable(),
   phone: z
@@ -91,7 +103,9 @@ export async function updateBusinessProfile(
 
   const values = {
     businessName: toNullableTrimmed(data.businessName),
+    businessNameBn: toNullableTrimmed(data.businessNameBn),
     address: toNullableTrimmed(data.address),
+    addressBn: toNullableTrimmed(data.addressBn),
     phone: toNullableTrimmed(data.phone),
     email: toNullableTrimmed(data.email),
     billPrefix: data.billPrefix,
@@ -111,7 +125,9 @@ export async function updateBusinessProfile(
     .where(eq(businessProfile.id, 1))
     .returning({
       businessName: businessProfile.businessName,
+      businessNameBn: businessProfile.businessNameBn,
       address: businessProfile.address,
+      addressBn: businessProfile.addressBn,
       phone: businessProfile.phone,
       email: businessProfile.email,
       logoData: businessProfile.logoData,
@@ -120,7 +136,9 @@ export async function updateBusinessProfile(
       billLanguage: businessProfile.billLanguage,
     });
 
+  updateTag("business-profile");
   revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/bills", "layout");
 
   return { success: true, profile: updated };
 }

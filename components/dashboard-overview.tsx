@@ -20,6 +20,7 @@ import { formatInr } from "@/lib/money";
 import { useLanguage } from "@/components/language-provider";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export interface RecentBillRow {
   id: string;
@@ -32,10 +33,7 @@ export interface RecentBillRow {
 
 export interface DashboardOverviewData {
   userName: string;
-  todayTotal: string;
-  todayCount: number;
-  monthTotal: string;
-  monthCount: number;
+  activeBillsCount: number;
   activeCustomersCount: number;
   activeProductsCount: number;
   activeUnitsCount: number;
@@ -113,6 +111,31 @@ export function DashboardOverview({
       )}
 
       <SimpleGrid columns={{ base: 1, sm: 2, xl: 4 }} gap="4">
+        <Card.Root variant="outline" bg="bg.panel">
+          <Card.Body>
+            <Stack gap="1">
+              <Text textStyle="sm" color="fg.muted">
+                {t.dashboard.activeBills}
+              </Text>
+              <Text textStyle="2xl" fontWeight="bold">
+                {data.activeBillsCount}
+              </Text>
+            </Stack>
+          </Card.Body>
+        </Card.Root>
+
+        <Card.Root variant="outline" bg="bg.panel">
+          <Card.Body>
+            <Stack gap="1">
+              <Text textStyle="sm" color="fg.muted">
+                {t.dashboard.activeMarkets}
+              </Text>
+              <Text textStyle="2xl" fontWeight="bold">
+                {data.activeMarketsCount}
+              </Text>
+            </Stack>
+          </Card.Body>
+        </Card.Root>
 
         <Card.Root variant="outline" bg="bg.panel">
           <Card.Body>
@@ -219,17 +242,18 @@ export function DashboardOverview({
                       </Text>
                     </Table.Cell>
                     <Table.Cell textAlign="end">
-                      <IconButton
-                        asChild
-                        variant="ghost"
-                        size="md"
-                        aria-label={t.bills.viewPrint}
-                        title={t.bills.viewPrint}
-                      >
-                        <NextLink href={`/dashboard/bills/${bill.id}`}>
-                          <Eye size={16} />
-                        </NextLink>
-                      </IconButton>
+                      <Tooltip content={t.bills.viewPrint}>
+                        <IconButton
+                          asChild
+                          variant="ghost"
+                          size="md"
+                          aria-label={t.bills.viewPrint}
+                        >
+                          <NextLink href={`/dashboard/bills/${bill.id}`}>
+                            <Eye size={16} />
+                          </NextLink>
+                        </IconButton>
+                      </Tooltip>
                     </Table.Cell>
                   </Table.Row>
                 ))

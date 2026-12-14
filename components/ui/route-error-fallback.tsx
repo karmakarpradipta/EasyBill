@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { Button, Card, Center, Heading, HStack, Stack, Text } from "@chakra-ui/react";
 import { AlertCircle, RotateCcw } from "lucide-react";
+import { formatMessage } from "@/lib/i18n";
+import { useLanguage } from "@/components/language-provider";
 
 /**
  * Reusable Chakra UI error boundary fallback rendered when a Next.js route
@@ -11,8 +13,8 @@ import { AlertCircle, RotateCcw } from "lucide-react";
 export function RouteErrorFallback({
   error,
   retry,
-  title = "Something went wrong",
-  description = "A temporary connection or server error occurred. Please try again.",
+  title,
+  description,
   fullScreen = false,
 }: {
   error: unknown;
@@ -21,6 +23,8 @@ export function RouteErrorFallback({
   description?: string;
   fullScreen?: boolean;
 }) {
+  const { t } = useLanguage();
+
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -40,20 +44,20 @@ export function RouteErrorFallback({
           <HStack gap="2.5" color="fg.error">
             <AlertCircle size={20} />
             <Heading as="h2" size="md">
-              {title}
+              {title ?? t.common.errorTitle}
             </Heading>
           </HStack>
           <Text textStyle="sm" color="fg.muted">
-            {description}
+            {description ?? t.common.errorDescription}
           </Text>
           {digest && (
             <Text textStyle="xs" color="fg.subtle" fontFamily="mono">
-              Error reference: {digest}
+              {formatMessage(t.common.errorReference, { digest })}
             </Text>
           )}
           <Button size="sm" onClick={() => retry()}>
             <RotateCcw size={16} />
-            Try again
+            {t.common.tryAgain}
           </Button>
         </Stack>
       </Card.Body>

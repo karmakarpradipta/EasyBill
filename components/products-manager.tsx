@@ -1,36 +1,24 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
 import {
-  Alert,
   Button,
-  Dialog,
-  Field,
   HStack,
   IconButton,
-  Input,
-  Portal,
+  Link,
   Stack,
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Package, SearchX, SquarePen, Trash2, X } from "lucide-react";
-import {
-  createProduct,
-  deleteProduct,
-  updateProduct,
-} from "@/server/products";
-import {
-  formatMessage,
-  getAlternateNameKeyword,
-  getLocalizedName,
-} from "@/lib/i18n";
-import { formatInr, parseDecimalInput } from "@/lib/money";
+import { Package, SearchX, SquarePen, Trash2 } from "lucide-react";
+import { deleteProduct } from "@/server/products";
+import { formatMessage, getLocalizedName } from "@/lib/i18n";
+import type { ProductRow, UnitOption } from "@/lib/master-lists-query";
+import { formatInr } from "@/lib/money";
 import { useLanguage } from "@/components/language-provider";
+import { ProductFormDialog } from "@/components/product-form-dialog";
 import { ProductPackUnitsDialog } from "@/components/product-pack-units-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -38,22 +26,11 @@ import {
   useInfiniteList,
 } from "@/components/ui/infinite-scroll";
 import { ListToolbar } from "@/components/ui/list-toolbar";
-import {
-  SearchableCombobox,
-  type SearchableComboboxItem,
-} from "@/components/ui/searchable-combobox";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
-import type { ProductRow, UnitOption } from "@/lib/master-lists-query";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export type { ProductRow, UnitOption };
-
-interface ProductFormValues {
-  name: string;
-  nameBn: string;
-  baseUnitId: string;
-  defaultRate: string;
-}
 
 export function ProductsManager({
   initialProducts,
@@ -91,7 +68,6 @@ export function ProductsManager({
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRow | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [productToDelete, setProductToDelete] = useState<ProductRow | null>(
     null,
   );
@@ -99,132 +75,27 @@ export function ProductsManager({
   const [packDialogProductId, setPackDialogProductId] = useState<string | null>(
     null,
   );
-  const dialogContentRef = useRef<HTMLDivElement | null>(null);
-
-  const selectableUnitItems = useMemo<SearchableComboboxItem[]>(
-    () =>
-      units.map((unit) => {
-        const displayName = getLocalizedName(unit.name, unit.nameBn, language);
-        const altName = getAlternateNameKeyword(
-          unit.name,
-          unit.nameBn,
-          language,
-        );
-        const keywords = [altName, unit.symbol].filter(Boolean).join(" ") || null;
-        return {
-          value: unit.id,
-          label: unit.symbol ? `${displayName} (${unit.symbol})` : displayName,
-          keywords,
-        };
-      }),
-    [language, units],
-  );
 
   const activePackProduct = useMemo(
     () => loadedProducts.find((item) => item.id === packDialogProductId) ?? null,
     [loadedProducts, packDialogProductId],
   );
 
-  const schema = useMemo(
-    () =>
-      z.object({
-        name: z
-          .string()
-          .trim()
-          .min(1, t.validation.productNameRequired)
-          .max(150, t.validation.productNameMax),
-        nameBn: z.string().trim().max(150, t.validation.nameBnMax),
-        baseUnitId: z.string().min(1, t.validation.baseUnitRequired),
-        defaultRate: z
-          .string()
-          .trim()
-          .refine(
-            (val) =>
-              parseDecimalInput(val, {
-                scale: 2,
-                maxIntegerDigits: 12,
-                allowZero: true,
-              }) !== null,
-            t.validation.rateInvalid,
-          ),
-      }),
-    [t.validation],
-  );
-
-  const {
-    control,
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm<ProductFormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      name: "",
-      nameBn: "",
-      baseUnitId: units[0]?.id ?? "",
-      defaultRate: "0.00",
-    },
-  });
-
   function openCreateModal() {
     setEditingProduct(null);
-    setFormError(null);
-    reset({
-      name: "",
-      nameBn: "",
-      baseUnitId: units[0]?.id ?? "",
-      defaultRate: "0.00",
-    });
     setIsFormOpen(true);
   }
 
   function openEditModal(item: ProductRow) {
     setEditingProduct(item);
-    setFormError(null);
-    reset({
-      name: item.name,
-      nameBn: item.nameBn ?? "",
-      baseUnitId: item.baseUnitId,
-      defaultRate: item.defaultRate,
-    });
     setIsFormOpen(true);
   }
 
   function handleFormOpenChange(open: boolean) {
-    if (isSubmitting) return;
     setIsFormOpen(open);
     if (!open) {
       setEditingProduct(null);
-      setFormError(null);
     }
-  }
-
-  async function onSubmit(values: ProductFormValues) {
-    setFormError(null);
-    const result = editingProduct
-      ? await updateProduct({ id: editingProduct.id, ...values })
-      : await createProduct(values);
-
-    if (!result.success) {
-      setFormError(result.message);
-      toaster.create({
-        title: t.products.saveFailedTitle,
-        description: result.message,
-        type: "error",
-      });
-      return;
-    }
-
-    toaster.create({
-      title: editingProduct
-        ? t.products.updatedToast
-        : t.products.createdToast,
-      type: "success",
-    });
-    setIsFormOpen(false);
-    setEditingProduct(null);
-    router.refresh();
   }
 
   async function handleConfirmDelete() {
@@ -251,7 +122,6 @@ export function ProductsManager({
   }
 
   const hasFilters = query.length > 0;
-  const hasNoSelectableUnits = units.length === 0;
 
   return (
     <Stack gap="6">
@@ -314,9 +184,17 @@ export function ProductsManager({
                   return (
                     <Table.Row key={item.id}>
                       <Table.Cell>
-                        <Text fontWeight="medium" textStyle="lg">
-                          {getLocalizedName(item.name, item.nameBn, language)}
-                        </Text>
+                        <Link
+                          asChild
+                          fontWeight="medium"
+                          textStyle="lg"
+                          color="fg"
+                          _hover={{ textDecoration: "underline" }}
+                        >
+                          <NextLink href={`/dashboard/products/${item.id}`}>
+                            {getLocalizedName(item.name, item.nameBn, language)}
+                          </NextLink>
+                        </Link>
                       </Table.Cell>
                       <Table.Cell>
                         <Text textStyle="lg" color="fg.muted">
@@ -345,28 +223,30 @@ export function ProductsManager({
                       </Table.Cell>
                       <Table.Cell textAlign="end">
                         <HStack justify="flex-end" gap="1">
-                          <IconButton
-                            type="button"
-                            variant="ghost"
-                            size="md"
-                            colorPalette="green"
-                            aria-label={t.common.edit}
-                            title={t.common.edit}
-                            onClick={() => openEditModal(item)}
-                          >
-                            <SquarePen size={16} />
-                          </IconButton>
-                          <IconButton
-                            type="button"
-                            variant="ghost"
-                            size="md"
-                            colorPalette="red"
-                            aria-label={t.common.delete}
-                            title={t.common.delete}
-                            onClick={() => setProductToDelete(item)}
-                          >
-                            <Trash2 size={16} />
-                          </IconButton>
+                          <Tooltip content={t.common.edit}>
+                            <IconButton
+                              type="button"
+                              variant="ghost"
+                              size="md"
+                              colorPalette="green"
+                              aria-label={t.common.edit}
+                              onClick={() => openEditModal(item)}
+                            >
+                              <SquarePen size={16} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip content={t.common.delete}>
+                            <IconButton
+                              type="button"
+                              variant="ghost"
+                              size="md"
+                              colorPalette="red"
+                              aria-label={t.common.delete}
+                              onClick={() => setProductToDelete(item)}
+                            >
+                              <Trash2 size={16} />
+                            </IconButton>
+                          </Tooltip>
                         </HStack>
                       </Table.Cell>
                     </Table.Row>
@@ -386,162 +266,12 @@ export function ProductsManager({
         />
       </Stack>
 
-      <Dialog.Root
+      <ProductFormDialog
         open={isFormOpen}
-        onOpenChange={(details) => handleFormOpenChange(details.open)}
-        placement="center"
-        size="md"
-      >
-        <Portal>
-          <Dialog.Backdrop />
-          <Dialog.Positioner p="4">
-            <Dialog.Content ref={dialogContentRef} rounded="xl">
-              <Dialog.Header
-                px="6"
-                py="4"
-                borderBottomWidth="1px"
-                alignItems="center"
-                justifyContent="space-between"
-              >
-                <Dialog.Title textStyle="xl">
-                  {editingProduct
-                    ? t.products.editModalTitle
-                    : t.products.createModalTitle}
-                </Dialog.Title>
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting}
-                  onClick={() => handleFormOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
-              </Dialog.Header>
-
-              <form onSubmit={handleSubmit(onSubmit)} noValidate>
-                <Dialog.Body px="6" py="6">
-                  <Stack gap="5">
-                    {hasNoSelectableUnits && (
-                      <Alert.Root status="warning" size="md">
-                        <Alert.Indicator />
-                        <Alert.Title textStyle="sm">
-                          {t.products.noActiveUnitsWarning}
-                        </Alert.Title>
-                      </Alert.Root>
-                    )}
-
-                    <Field.Root invalid={!!errors.name}>
-                      <Field.Label textStyle="md">
-                        {t.products.nameLabel}
-                      </Field.Label>
-                      <Input
-                        size="lg"
-                        type="text"
-                        placeholder={t.products.namePlaceholder}
-                        {...register("name")}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.name?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
-
-                    <Field.Root invalid={!!errors.nameBn}>
-                      <Field.Label textStyle="md">
-                        {t.common.nameBnLabel}
-                      </Field.Label>
-                      <Input
-                        size="lg"
-                        type="text"
-                        placeholder={t.common.nameBnPlaceholder}
-                        {...register("nameBn")}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.nameBn?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
-
-                    <Field.Root invalid={!!errors.baseUnitId}>
-                      <Field.Label textStyle="md">
-                        {t.products.baseUnitLabel}
-                      </Field.Label>
-                      <Controller
-                        name="baseUnitId"
-                        control={control}
-                        render={({ field }) => (
-                          <SearchableCombobox
-                            items={selectableUnitItems}
-                            value={field.value}
-                            onValueChange={field.onChange}
-                            placeholder={t.products.baseUnitPlaceholder}
-                            emptyLabel={t.products.noUnitsFound}
-                            disabled={hasNoSelectableUnits}
-                            invalid={!!errors.baseUnitId}
-                            portalRef={dialogContentRef}
-                          />
-                        )}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.baseUnitId?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
-
-                    <Field.Root invalid={!!errors.defaultRate}>
-                      <Field.Label textStyle="md">
-                        {t.products.defaultRateLabel}
-                      </Field.Label>
-                      <Input
-                        size="lg"
-                        type="text"
-                        inputMode="decimal"
-                        placeholder={t.products.defaultRatePlaceholder}
-                        {...register("defaultRate")}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.defaultRate?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
-
-                    {formError && (
-                      <Alert.Root status="error" size="md">
-                        <Alert.Indicator />
-                        <Alert.Title textStyle="sm">{formError}</Alert.Title>
-                      </Alert.Root>
-                    )}
-                  </Stack>
-                </Dialog.Body>
-
-                <Dialog.Footer
-                  px="6"
-                  py="4"
-                  borderTopWidth="1px"
-                  justifyContent="flex-end"
-                  gap="3"
-                >
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    disabled={isSubmitting}
-                    onClick={() => handleFormOpenChange(false)}
-                  >
-                    {t.common.cancel}
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="lg"
-                    loading={isSubmitting}
-                    disabled={hasNoSelectableUnits}
-                  >
-                    {editingProduct ? t.common.save : t.products.createButton}
-                  </Button>
-                </Dialog.Footer>
-              </form>
-            </Dialog.Content>
-          </Dialog.Positioner>
-        </Portal>
-      </Dialog.Root>
+        editingProduct={editingProduct}
+        units={units}
+        onOpenChange={handleFormOpenChange}
+      />
 
       <ProductPackUnitsDialog
         product={activePackProduct}

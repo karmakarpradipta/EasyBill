@@ -35,10 +35,12 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { type DashboardUser, UserMenu } from "@/components/user-menu";
 
 const SIDEBAR_COLORS = {
-  bg: { _light: "gray.900", _dark: "white" },
-  color: { _light: "gray.50", _dark: "gray.950" },
-  borderColor: { _light: "gray.800", _dark: "gray.200" },
-  hoverBg: { _light: "gray.800", _dark: "gray.100" },
+  bg: { _light: "gray.900", _dark: "gray.950" },
+  color: { _light: "gray.50", _dark: "gray.100" },
+  mutedColor: { _light: "gray.300", _dark: "gray.400" },
+  borderColor: { _light: "gray.800", _dark: "gray.800" },
+  hoverBg: { _light: "gray.800", _dark: "gray.800" },
+  activeBg: { _light: "gray.800", _dark: "gray.800" },
 };
 
 const SIDEBAR_STORAGE_KEY = "easybill_sidebar_collapsed";
@@ -97,7 +99,7 @@ function SidebarContent({
       label: t.nav.trash,
       href: "/dashboard/trash",
       icon: Trash2,
-      color: { _light: "red.400", _dark: "red.500" },
+      color: { _light: "red.400", _dark: "red.400" },
     },
   ];
 
@@ -132,7 +134,6 @@ function SidebarContent({
               aria-label={
                 collapsed ? t.nav.expandSidebar : t.nav.collapseSidebar
               }
-              title={collapsed ? t.nav.expandSidebar : t.nav.collapseSidebar}
               onClick={onToggleCollapse}
             >
               {collapsed ? (
@@ -167,9 +168,18 @@ function SidebarContent({
                 size="xl"
                 px={collapsed ? "0" : undefined}
                 w="full"
-                color={color ?? "inherit"}
-                bg={isActive ? SIDEBAR_COLORS.hoverBg : "transparent"}
-                _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
+                color={
+                  color ??
+                  (isActive
+                    ? SIDEBAR_COLORS.color
+                    : SIDEBAR_COLORS.mutedColor)
+                }
+                fontWeight={isActive ? "semibold" : "medium"}
+                bg={isActive ? SIDEBAR_COLORS.activeBg : "transparent"}
+                _hover={{
+                  bg: SIDEBAR_COLORS.hoverBg,
+                  color: color ?? SIDEBAR_COLORS.color,
+                }}
                 aria-label={collapsed ? label : undefined}
                 onClick={onNavigate}
               >
@@ -261,19 +271,21 @@ export function DashboardShell({
             onOpenChange={(details) => setOpen(details.open)}
             placement="start"
           >
-            <Drawer.Trigger asChild>
-              <IconButton
-                aria-label={t.nav.openMenu}
-                variant="ghost"
-                size="sm"
-                color="inherit"
-                _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
-                _expanded={{ bg: SIDEBAR_COLORS.hoverBg }}
-                _active={{ bg: SIDEBAR_COLORS.hoverBg }}
-              >
-                <Menu size={18} />
-              </IconButton>
-            </Drawer.Trigger>
+            <Tooltip content={t.nav.openMenu}>
+              <Drawer.Trigger asChild>
+                <IconButton
+                  aria-label={t.nav.openMenu}
+                  variant="ghost"
+                  size="sm"
+                  color="inherit"
+                  _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
+                  _expanded={{ bg: SIDEBAR_COLORS.hoverBg }}
+                  _active={{ bg: SIDEBAR_COLORS.hoverBg }}
+                >
+                  <Menu size={18} />
+                </IconButton>
+              </Drawer.Trigger>
+            </Tooltip>
             <Portal>
               <Drawer.Backdrop />
               <Drawer.Positioner>
@@ -282,13 +294,15 @@ export function DashboardShell({
                   bg={SIDEBAR_COLORS.bg}
                   color={SIDEBAR_COLORS.color}
                 >
-                  <Drawer.CloseTrigger asChild>
-                    <CloseButton
-                      size="sm"
-                      color="inherit"
-                      _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
-                    />
-                  </Drawer.CloseTrigger>
+                  <Tooltip content={t.common.close}>
+                    <Drawer.CloseTrigger asChild>
+                      <CloseButton
+                        size="sm"
+                        color="inherit"
+                        _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
+                      />
+                    </Drawer.CloseTrigger>
+                  </Tooltip>
                   <Drawer.Body p="0">
                     <SidebarContent
                       user={user}

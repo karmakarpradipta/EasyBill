@@ -15,16 +15,16 @@ async function EditBillContent({
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
-  const session = await requireSession();
-  const { id } = await paramsPromise;
+  const [session, { id }, options] = await Promise.all([
+    requireSession(),
+    paramsPromise,
+    getBillFormOptions(),
+  ]);
   if (!UUID_REGEX.test(id)) {
     notFound();
   }
 
-  const [bill, options] = await Promise.all([
-    getBillDetail(id),
-    getBillFormOptions(),
-  ]);
+  const bill = await getBillDetail(id);
 
   if (!bill) {
     notFound();

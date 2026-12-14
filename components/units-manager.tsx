@@ -36,6 +36,7 @@ import {
 import { ListToolbar } from "@/components/ui/list-toolbar";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { UnitRow } from "@/lib/master-lists-query";
 
 export type { UnitRow };
@@ -249,28 +250,30 @@ export function UnitsManager({
                     </Table.Cell>
                     <Table.Cell textAlign="end">
                       <HStack justify="flex-end" gap="1">
-                        <IconButton
-                          type="button"
-                          variant="ghost"
-                          size="md"
-                          colorPalette="green"
-                          aria-label={t.common.edit}
-                          title={t.common.edit}
-                          onClick={() => openEditModal(item)}
-                        >
-                          <SquarePen size={16} />
-                        </IconButton>
-                        <IconButton
-                          type="button"
-                          variant="ghost"
-                          size="md"
-                          colorPalette="red"
-                          aria-label={t.common.delete}
-                          title={t.common.delete}
-                          onClick={() => setUnitToDelete(item)}
-                        >
-                          <Trash2 size={16} />
-                        </IconButton>
+                        <Tooltip content={t.common.edit}>
+                          <IconButton
+                            type="button"
+                            variant="ghost"
+                            size="md"
+                            colorPalette="green"
+                            aria-label={t.common.edit}
+                            onClick={() => openEditModal(item)}
+                          >
+                            <SquarePen size={16} />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip content={t.common.delete}>
+                          <IconButton
+                            type="button"
+                            variant="ghost"
+                            size="md"
+                            colorPalette="red"
+                            aria-label={t.common.delete}
+                            onClick={() => setUnitToDelete(item)}
+                          >
+                            <Trash2 size={16} />
+                          </IconButton>
+                        </Tooltip>
                       </HStack>
                     </Table.Cell>
                   </Table.Row>
@@ -294,6 +297,7 @@ export function UnitsManager({
         open={isFormOpen}
         onOpenChange={(details) => handleFormOpenChange(details.open)}
         placement="center"
+        scrollBehavior="inside"
         size="md"
       >
         <Portal>
@@ -312,16 +316,18 @@ export function UnitsManager({
                     ? t.units.editModalTitle
                     : t.units.createModalTitle}
                 </Dialog.Title>
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting}
-                  onClick={() => handleFormOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
+                <Tooltip content={t.common.close}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t.common.close}
+                    disabled={isSubmitting}
+                    onClick={() => handleFormOpenChange(false)}
+                  >
+                    <X size={18} />
+                  </IconButton>
+                </Tooltip>
               </Dialog.Header>
 
               <form onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -367,6 +373,9 @@ export function UnitsManager({
                         placeholder={t.common.nameBnPlaceholder}
                         {...register("nameBn")}
                       />
+                      <Field.HelperText textStyle="xs">
+                        {t.common.nameBnHelper}
+                      </Field.HelperText>
                       <Field.ErrorText textStyle="sm">
                         {errors.nameBn?.message}
                       </Field.ErrorText>

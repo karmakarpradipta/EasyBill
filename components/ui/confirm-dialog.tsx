@@ -37,7 +37,12 @@ export function ConfirmDialog({
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner p="4">
-          <Dialog.Content rounded="xl">
+          <Dialog.Content
+            rounded="xl"
+            bg={{ _light: "white", _dark: "gray.900" }}
+            borderWidth="1px"
+            borderColor="border"
+          >
             <Dialog.Header px="6" pt="6" pb="2">
               <Dialog.Title textStyle="lg">{title}</Dialog.Title>
             </Dialog.Header>

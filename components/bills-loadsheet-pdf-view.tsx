@@ -7,10 +7,9 @@ import { Download, Printer } from "lucide-react";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
 import { buildLoadsheetModel } from "@/lib/loadsheet-model";
 import {
-  generateLoadsheetPdfBlob,
   openPdfBlobInTab,
   triggerPdfDownload,
-} from "@/lib/pdf/client-pdf";
+} from "@/lib/pdf/browser-actions";
 import { useLanguage } from "@/components/language-provider";
 import { LoadsheetSheet } from "@/components/loadsheet-sheet";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
@@ -31,6 +30,7 @@ export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
     const popup = window.open("", "_blank");
     setPdfAction("open");
     try {
+      const { generateLoadsheetPdfBlob } = await import("@/lib/pdf/client-pdf");
       const blob = await generateLoadsheetPdfBlob(data);
       openPdfBlobInTab(blob, popup, model.pdfFilename);
     } catch (error) {
@@ -50,6 +50,7 @@ export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
     if (pdfAction) return;
     setPdfAction("download");
     try {
+      const { generateLoadsheetPdfBlob } = await import("@/lib/pdf/client-pdf");
       const blob = await generateLoadsheetPdfBlob(data);
       triggerPdfDownload(blob, model.pdfFilename);
     } catch (error) {

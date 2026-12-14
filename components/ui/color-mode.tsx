@@ -12,6 +12,7 @@ import {
 import { Check, Monitor, Moon, Sun } from "lucide-react";
 import { ThemeProvider, useTheme } from "next-themes";
 import { useLanguage } from "@/components/language-provider";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export const THEME_OPTIONS = [
   { value: "system", labelKey: "themeSystem", Icon: Monitor },
@@ -42,11 +43,17 @@ export function ThemeMenuButton() {
   return (
     <ClientOnly fallback={<Skeleton boxSize="8" />}>
       <Menu.Root onSelect={(details) => setTheme(details.value)}>
-        <Menu.Trigger asChild>
-          <IconButton aria-label={t.settings.changeColorTheme} variant="ghost" size="sm">
-            <CurrentIcon size={16} />
-          </IconButton>
-        </Menu.Trigger>
+        <Tooltip content={t.settings.changeColorTheme}>
+          <Menu.Trigger asChild>
+            <IconButton
+              aria-label={t.settings.changeColorTheme}
+              variant="ghost"
+              size="sm"
+            >
+              <CurrentIcon size={16} />
+            </IconButton>
+          </Menu.Trigger>
+        </Tooltip>
         <Portal>
           <Menu.Positioner>
             <Menu.Content>

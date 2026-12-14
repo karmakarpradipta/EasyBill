@@ -35,6 +35,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordStrength } from "@/components/ui/password-strength";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { DashboardUserRow } from "@/lib/master-lists-query";
 
 export type { DashboardUserRow };
@@ -110,6 +111,7 @@ export function UsersManager({
   const watchedPassword = useWatch({ control, name: "password" });
 
   function handleCreateOpenChange(open: boolean) {
+    if (!open && isSubmitting) return;
     setIsCreateOpen(open);
     if (!open) {
       setCreateError(null);
@@ -132,7 +134,7 @@ export function UsersManager({
     }
 
     toaster.create({
-      title: result.message,
+      title: t.users.createdToast,
       description: result.emailWarning
         ? formatMessage(t.users.userCreatedEmailWarning, {
             warning: result.emailWarning,
@@ -161,7 +163,7 @@ export function UsersManager({
     }
 
     toaster.create({
-      title: result.message,
+      title: t.users.deletedToast,
       type: "success",
     });
     setUserToDelete(null);
@@ -232,19 +234,24 @@ export function UsersManager({
                         </Text>
                       </Table.Cell>
                       <Table.Cell textAlign="end">
-                        <IconButton
-                          type="button"
-                          variant="ghost"
-                          size="md"
-                          colorPalette="red"
-                          aria-label={formatMessage(t.users.deleteUserAria, {
-                            name: item.name,
-                          })}
+                        <Tooltip
+                          content={t.common.delete}
                           disabled={isSelf}
-                          onClick={() => setUserToDelete(item)}
                         >
-                          <Trash2 size={16} />
-                        </IconButton>
+                          <IconButton
+                            type="button"
+                            variant="ghost"
+                            size="md"
+                            colorPalette="red"
+                            aria-label={formatMessage(t.users.deleteUserAria, {
+                              name: item.name,
+                            })}
+                            disabled={isSelf}
+                            onClick={() => setUserToDelete(item)}
+                          >
+                            <Trash2 size={16} />
+                          </IconButton>
+                        </Tooltip>
                       </Table.Cell>
                     </Table.Row>
                   );
@@ -267,6 +274,7 @@ export function UsersManager({
         open={isCreateOpen}
         onOpenChange={(details) => handleCreateOpenChange(details.open)}
         placement="center"
+        scrollBehavior="inside"
         size="lg"
       >
         <Portal>
@@ -283,16 +291,18 @@ export function UsersManager({
                 <Dialog.Title textStyle="xl">
                   {t.users.createModalTitle}
                 </Dialog.Title>
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting}
-                  onClick={() => handleCreateOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
+                <Tooltip content={t.common.close}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t.common.close}
+                    disabled={isSubmitting}
+                    onClick={() => handleCreateOpenChange(false)}
+                  >
+                    <X size={18} />
+                  </IconButton>
+                </Tooltip>
               </Dialog.Header>
 
               <form onSubmit={handleSubmit(onCreateSubmit)} noValidate>

@@ -1,10 +1,7 @@
 "use client";
 
 import {
-  useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useTransition,
 } from "react";
@@ -16,7 +13,6 @@ import {
   Button,
   Checkbox,
   CloseButton,
-  HStack,
   IconButton,
   Link,
   Menu,
@@ -54,15 +50,17 @@ import {
 } from "@/lib/i18n";
 import { formatInr } from "@/lib/money";
 import {
-  generateBillPdfBlob,
-  generateBillsBatchPdfBlob,
   getSafePdfFilename,
   openPdfBlobInTab,
   triggerPdfDownload,
-} from "@/lib/pdf/client-pdf";
+} from "@/lib/pdf/browser-actions";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RangeDatePicker } from "@/components/ui/date-picker";
+import {
+  InfiniteScrollFooter,
+  useInfiniteList,
+} from "@/components/ui/infinite-scroll";
 import { ListToolbar } from "@/components/ui/list-toolbar";
 import {
   SearchableCombobox,
@@ -70,6 +68,7 @@ import {
 } from "@/components/ui/searchable-combobox";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export type BillsListMode = "active" | "trash";
 
@@ -110,14 +109,36 @@ export function BillsListView({
   const isTrash = mode === "trash";
   const filterKey = `${mode}|${query}|${fromDate}|${toDate}|${selectedMarketId}`;
 
-  const [loadedBills, setLoadedBills] = useState<BillListRow[]>(initialBills);
-  const [nextCursor, setNextCursor] = useState<string | null>(
+  const {
+    items: loadedBills,
+    setItems: setLoadedBills,
+    hasMore,
+    isLoadingMore,
+    sentinelRef,
+    loadMore,
+  } = useInfiniteList<BillListRow>({
+    initialItems: initialBills,
     initialNextCursor,
-  );
-  const [hasMore, setHasMore] = useState<boolean>(initialHasMore);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+    initialHasMore,
+    filterKey,
+    apiPath: "/api/bills",
+    queryParams: {
+      q: query,
+      from: fromDate,
+      to: toDate,
+      market: selectedMarketId,
+      ...(isTrash ? { trashed: "1" } : {}),
+    },
+    loadMoreFailedTitle: t.bills.loadMoreFailedTitle,
+  });
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
+  if (prevFilterKey !== filterKey) {
+    setPrevFilterKey(filterKey);
+    setSelectedIds(new Set());
+  }
+
   const [confirmState, setConfirmState] = useState<ConfirmModalState>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
@@ -130,7 +151,10 @@ export function BillsListView({
     if (downloadingBillId) return;
     setDownloadingBillId(billId);
     try {
-      const result = await getBillPdfData(billId);
+      const [result, { generateBillPdfBlob }] = await Promise.all([
+        getBillPdfData(billId),
+        import("@/lib/pdf/client-pdf"),
+      ]);
       if (!result.success) {
         toaster.create({
           title: t.common.pdfFailedTitle,
@@ -156,128 +180,6 @@ export function BillsListView({
       setDownloadingBillId(null);
     }
   }
-
-  const [prevInitialBills, setPrevInitialBills] = useState(initialBills);
-  const [prevFilterKey, setPrevFilterKey] = useState(filterKey);
-
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const requestEpochRef = useRef(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
-
-  if (prevFilterKey !== filterKey) {
-    setPrevFilterKey(filterKey);
-    setPrevInitialBills(initialBills);
-    setLoadedBills(initialBills);
-    setNextCursor(initialNextCursor);
-    setHasMore(initialHasMore);
-    setIsLoadingMore(false);
-    setSelectedIds(new Set());
-  } else if (prevInitialBills !== initialBills) {
-    setPrevInitialBills(initialBills);
-    setLoadedBills(initialBills);
-    setNextCursor(initialNextCursor);
-    setHasMore(initialHasMore);
-    const validIds = new Set(initialBills.map((b) => b.id));
-    setSelectedIds((prev) => {
-      const next = new Set<string>();
-      prev.forEach((id) => {
-        if (validIds.has(id)) next.add(id);
-      });
-      return next.size === prev.size ? prev : next;
-    });
-  }
-
-  useEffect(() => {
-    requestEpochRef.current += 1;
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-  }, [filterKey, initialBills]);
-
-  const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || !nextCursor) return;
-
-    const epoch = requestEpochRef.current;
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    setIsLoadingMore(true);
-
-    try {
-      const params = new URLSearchParams();
-      if (query) params.set("q", query);
-      if (fromDate) params.set("from", fromDate);
-      if (toDate) params.set("to", toDate);
-      if (selectedMarketId) params.set("market", selectedMarketId);
-      if (isTrash) params.set("trashed", "1");
-      params.set("cursor", nextCursor);
-
-      const response = await fetch(`/api/bills?${params.toString()}`, {
-        signal: controller.signal,
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        throw new Error("Failed to load more bills.");
-      }
-
-      const data = (await response.json()) as {
-        items: BillListRow[];
-        nextCursor: string | null;
-        hasMore: boolean;
-      };
-
-      if (epoch !== requestEpochRef.current) return;
-
-      setLoadedBills((prev) => {
-        const seen = new Set(prev.map((item) => item.id));
-        const incoming = data.items.filter((item) => !seen.has(item.id));
-        return incoming.length > 0 ? [...prev, ...incoming] : prev;
-      });
-      setNextCursor(data.nextCursor);
-      setHasMore(data.hasMore);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        return;
-      }
-      if (epoch === requestEpochRef.current) {
-        toaster.create({
-          title: t.bills.loadMoreFailedTitle,
-          type: "error",
-        });
-      }
-    } finally {
-      if (epoch === requestEpochRef.current) {
-        setIsLoadingMore(false);
-      }
-    }
-  }, [
-    fromDate,
-    hasMore,
-    isLoadingMore,
-    isTrash,
-    nextCursor,
-    query,
-    selectedMarketId,
-    t.bills.loadMoreFailedTitle,
-    toDate,
-  ]);
-
-  useEffect(() => {
-    const node = sentinelRef.current;
-    if (!node || !hasMore || isLoadingMore) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          void loadMore();
-        }
-      },
-      { rootMargin: "240px 0px" },
-    );
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  }, [hasMore, isLoadingMore, loadMore]);
 
   function replaceSearchParams(updates: Record<string, string>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -449,7 +351,10 @@ export function BillsListView({
     const popup = window.open("", "_blank");
     setIsPrintingBatch(true);
     try {
-      const result = await getBillsBatchPdfData(ids);
+      const [result, { generateBillsBatchPdfBlob }] = await Promise.all([
+        getBillsBatchPdfData(ids),
+        import("@/lib/pdf/client-pdf"),
+      ]);
       if (!result.success) {
         popup?.close();
         toaster.create({
@@ -600,7 +505,7 @@ export function BillsListView({
         extraParamKeysToClear={["from", "to", "market"]}
         extraFilters={
           <>
-            <Box w={{ base: "full", sm: "72", xl: "80" }} maxW="32rem">
+            <Box w={{ base: "full", md: "80", xl: "84" }} maxW="full">
               <RangeDatePicker
                 fromDate={fromDate}
                 toDate={toDate}
@@ -773,17 +678,27 @@ export function BillsListView({
                       </Table.Cell>
                       <Table.Cell textAlign="end">
                         <Menu.Root positioning={{ placement: "bottom-end" }}>
-                          <Menu.Trigger asChild>
-                            <IconButton
-                              type="button"
-                              variant="ghost"
-                              size="md"
-                              aria-label={t.common.actions}
-                              title={t.common.actions}
-                            >
-                              <EllipsisVertical size={16} />
-                            </IconButton>
-                          </Menu.Trigger>
+                          <Tooltip content={t.common.actions}>
+                            <Menu.Trigger asChild>
+                              <IconButton
+                                type="button"
+                                variant="ghost"
+                                size="md"
+                                aria-label={t.common.actions}
+                                disabled={
+                                  restoringId === item.id ||
+                                  downloadingBillId === item.id
+                                }
+                              >
+                                {restoringId === item.id ||
+                                downloadingBillId === item.id ? (
+                                  <Spinner size="xs" />
+                                ) : (
+                                  <EllipsisVertical size={16} />
+                                )}
+                              </IconButton>
+                            </Menu.Trigger>
+                          </Tooltip>
                           <Portal>
                             <Menu.Positioner>
                               <Menu.Content
@@ -942,31 +857,16 @@ export function BillsListView({
           </Table.Root>
         </Table.ScrollArea>
 
-        {loadedBills.length > 0 && (
-          <Box ref={sentinelRef} py="2" textAlign="center">
-            {isLoadingMore ? (
-              <HStack justify="center" gap="2" color="fg.muted">
-                <Spinner size="sm" />
-                <Text textStyle="sm">{t.bills.loadingMore}</Text>
-              </HStack>
-            ) : hasMore ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void loadMore()}
-              >
-                {t.bills.loadMoreButton}
-              </Button>
-            ) : (
-              <Text textStyle="sm" color="fg.muted">
-                {formatMessage(t.bills.allLoadedCount, {
-                  count: loadedBills.length,
-                })}
-              </Text>
-            )}
-          </Box>
-        )}
+        <InfiniteScrollFooter
+          itemCount={loadedBills.length}
+          hasMore={hasMore}
+          isLoadingMore={isLoadingMore}
+          sentinelRef={sentinelRef}
+          onLoadMore={() => void loadMore()}
+          loadingLabel={t.bills.loadingMore}
+          loadMoreLabel={t.bills.loadMoreButton}
+          allLoadedTemplate={t.bills.allLoadedCount}
+        />
       </Stack>
 
       <ActionBar.Root
@@ -980,7 +880,12 @@ export function BillsListView({
       >
         <Portal>
           <ActionBar.Positioner>
-            <ActionBar.Content>
+            <ActionBar.Content
+              flexWrap="wrap"
+              maxW="calc(100vw - 2rem)"
+              justifyContent="center"
+              gap="2"
+            >
               <ActionBar.SelectionTrigger>
                 {formatMessage(t.bills.selectedCountLabel, {
                   count: selectedIds.size,
@@ -1014,21 +919,22 @@ export function BillsListView({
                     <Printer size={16} />
                     {t.bills.printButton}
                   </Button>
-                  <IconButton
-                    type="button"
-                    size="sm"
-                    colorPalette="red"
-                    aria-label={t.common.delete}
-                    title={t.common.delete}
-                    onClick={() =>
-                      setConfirmState({
-                        kind: "soft-delete-bulk",
-                        ids: getOrderedSelectedIds(),
-                      })
-                    }
-                  >
-                    <Trash2 size={16} />
-                  </IconButton>
+                  <Tooltip content={t.common.delete}>
+                    <IconButton
+                      type="button"
+                      size="sm"
+                      colorPalette="red"
+                      aria-label={t.common.delete}
+                      onClick={() =>
+                        setConfirmState({
+                          kind: "soft-delete-bulk",
+                          ids: getOrderedSelectedIds(),
+                        })
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </IconButton>
+                  </Tooltip>
                 </>
               ) : (
                 <>
@@ -1059,9 +965,11 @@ export function BillsListView({
                 </>
               )}
 
-              <ActionBar.CloseTrigger asChild>
-                <CloseButton size="sm" aria-label={t.common.close} />
-              </ActionBar.CloseTrigger>
+              <Tooltip content={t.common.close}>
+                <ActionBar.CloseTrigger asChild>
+                  <CloseButton size="sm" aria-label={t.common.close} />
+                </ActionBar.CloseTrigger>
+              </Tooltip>
             </ActionBar.Content>
           </ActionBar.Positioner>
         </Portal>

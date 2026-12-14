@@ -2,20 +2,28 @@ import Decimal from "decimal.js";
 
 const DECIMAL_INPUT_REGEX = /^(?:\d+|\d*\.\d+)$/;
 
-const inrFormatter = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
+const integerFormatter = new Intl.NumberFormat("en-IN", {
+  maximumFractionDigits: 0,
 });
+
+const MAX_MONEY_AMOUNT = new Decimal("999999999999.99");
 
 /**
  * Formats a numeric currency string/number as Indian Rupees (`₹1,250.00`)
- * with English numerals.
+ * with exact integer grouping (preserving paise on large sums without float drift).
  */
 export function formatInr(value: string | number): string {
-  const num = typeof value === "number" ? value : Number(value);
-  return inrFormatter.format(Number.isFinite(num) ? num : 0);
+  try {
+    const dec = new Decimal(value || 0);
+    if (!dec.isFinite()) return "₹0.00";
+    const isNeg = dec.isNegative();
+    const absFixed = dec.abs().toFixed(2);
+    const [intPart = "0", fracPart = "00"] = absFixed.split(".");
+    const formattedInt = integerFormatter.format(BigInt(intPart));
+    return `${isNeg ? "-" : ""}₹${formattedInt}.${fracPart}`;
+  } catch {
+    return "₹0.00";
+  }
 }
 
 /**
@@ -173,6 +181,14 @@ export function calculateBillLine(input: {
 
   const amountDec = grossDec.minus(discountAmountDec);
 
+  if (
+    grossDec.gt(MAX_MONEY_AMOUNT) ||
+    discountAmountDec.gt(MAX_MONEY_AMOUNT) ||
+    amountDec.gt(MAX_MONEY_AMOUNT)
+  ) {
+    return null;
+  }
+
   return {
     quantity: qty,
     rate,
@@ -246,7 +262,7 @@ export function calculatePackBreakdown(
 
   const sortedPacks = [...packs]
     .map((p) => ({ name: p.name, size: new Decimal(p.quantityInBase) }))
-    .filter((p) => p.size.isFinite() && p.size.gt(1))
+    .filter((p) => p.size.isFinite() && p.size.gt(0) && !p.size.eq(1))
     .sort((a, b) => b.size.cmp(a.size));
 
   const parts: PackBreakdownPart[] = [];

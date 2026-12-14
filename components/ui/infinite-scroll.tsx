@@ -95,7 +95,7 @@ export function useInfiniteList<T extends { id: string }>({
       setTailSeq(nextSeq);
       setPendingTailRefresh({
         cursor: initialNextCursor,
-        limit: Math.min(extraCount, 100),
+        limit: Math.min(extraCount, 150),
         seq: nextSeq,
       });
     } else {
@@ -110,6 +110,8 @@ export function useInfiniteList<T extends { id: string }>({
     abortControllerRef.current = null;
   }, [filterKey, initialItems]);
 
+  const resolvedErrorTitle = loadMoreFailedTitle ?? t.common.loadMoreFailedTitle;
+
   useEffect(() => {
     if (!pendingTailRefresh) return;
 
@@ -118,31 +120,67 @@ export function useInfiniteList<T extends { id: string }>({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    const params = new URLSearchParams(baseQueryString);
-    params.set("cursor", pendingTailRefresh.cursor);
-    params.set("limit", String(pendingTailRefresh.limit));
-
     void (async () => {
       try {
-        const response = await fetch(`${apiPath}?${params.toString()}`, {
-          signal: controller.signal,
-          cache: "no-store",
-        });
-        if (!response.ok) return;
+        const accumulated: T[] = [];
+        const seen = new Set(initialItems.map((item) => item.id));
+        let cursor: string | null = pendingTailRefresh.cursor;
+        let hasMoreRows = true;
 
-        const data = (await response.json()) as InfinitePageResponse<T>;
+        while (
+          accumulated.length < pendingTailRefresh.limit &&
+          cursor &&
+          hasMoreRows &&
+          !cancelled &&
+          epoch === requestEpochRef.current
+        ) {
+          const chunkLimit = Math.min(
+            100,
+            pendingTailRefresh.limit - accumulated.length,
+          );
+          const params = new URLSearchParams(baseQueryString);
+          params.set("cursor", cursor);
+          params.set("limit", String(chunkLimit));
+
+          const response = await fetch(`${apiPath}?${params.toString()}`, {
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          if (!response.ok) {
+            throw new Error("Failed to refresh list tail.");
+          }
+
+          const data = (await response.json()) as InfinitePageResponse<T>;
+          if (cancelled || epoch !== requestEpochRef.current) return;
+
+          for (const item of data.items) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              accumulated.push(item);
+            }
+          }
+          cursor = data.nextCursor;
+          hasMoreRows = data.hasMore;
+        }
+
         if (cancelled || epoch !== requestEpochRef.current) return;
 
-        setItems(() => {
-          const seen = new Set(initialItems.map((item) => item.id));
-          const tail = data.items.filter((item) => !seen.has(item.id));
-          return [...initialItems, ...tail];
-        });
-        setNextCursor(data.nextCursor);
-        setHasMore(data.hasMore);
+        setItems([...initialItems, ...accumulated]);
+        setNextCursor(cursor);
+        setHasMore(hasMoreRows);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
+        }
+        if (!cancelled && epoch === requestEpochRef.current) {
+          toaster.create({
+            title: resolvedErrorTitle,
+            type: "error",
+          });
+        }
+      } finally {
+        if (!cancelled && epoch === requestEpochRef.current) {
+          setPendingTailRefresh(null);
         }
       }
     })();
@@ -151,9 +189,13 @@ export function useInfiniteList<T extends { id: string }>({
       cancelled = true;
       controller.abort();
     };
-  }, [apiPath, baseQueryString, initialItems, pendingTailRefresh]);
-
-  const resolvedErrorTitle = loadMoreFailedTitle ?? t.common.loadMoreFailedTitle;
+  }, [
+    apiPath,
+    baseQueryString,
+    initialItems,
+    pendingTailRefresh,
+    resolvedErrorTitle,
+  ]);
 
   const loadMore = useCallback(async () => {
     if (isLoadingMore || !hasMore || !nextCursor) return;

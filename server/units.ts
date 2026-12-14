@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -37,6 +37,17 @@ const deleteUnitSchema = z.object({
   id: z.string().uuid("Invalid unit ID."),
 });
 
+function revalidateUnitPaths() {
+  updateTag("units");
+  updateTag("dashboard-overview");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/units");
+  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/bills/new");
+  revalidatePath("/dashboard/bills/loadsheet");
+  revalidatePath("/dashboard/trash");
+}
+
 type ActionResult = { success: true } | { success: false; message: string };
 
 function normalizeSymbol(value?: string | null): string | null {
@@ -68,7 +79,7 @@ export async function createUnit(input: {
       nameBn: normalizeSymbol(parsed.data.nameBn),
       allowDecimal: parsed.data.allowDecimal,
     });
-    revalidatePath("/dashboard/units");
+    revalidateUnitPaths();
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -108,14 +119,14 @@ export async function updateUnit(input: {
         nameBn: normalizeSymbol(parsed.data.nameBn),
         allowDecimal: parsed.data.allowDecimal,
       })
-      .where(eq(units.id, parsed.data.id))
+      .where(and(eq(units.id, parsed.data.id), eq(units.isSoftDeleted, false)))
       .returning({ id: units.id });
 
     if (updated.length === 0) {
       return { success: false, message: "Unit not found." };
     }
 
-    revalidatePath("/dashboard/units");
+    revalidateUnitPaths();
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -174,10 +185,6 @@ export async function deleteUnit(id: string): Promise<ActionResult> {
     return { success: false, message: "Unit not found." };
   }
 
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/units");
-  revalidatePath("/dashboard/products");
-  revalidatePath("/dashboard/bills/new");
-  revalidatePath("/dashboard/trash");
+  revalidateUnitPaths();
   return { success: true };
 }

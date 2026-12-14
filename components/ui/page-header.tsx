@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import NextLink from "next/link";
 import { Box, Heading, HStack, IconButton, Stack, Text } from "@chakra-ui/react";
 import { ArrowLeft } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip";
 
 /**
  * Sticky top page header bar pinned inside `<main>` so dashboard titles,
@@ -22,30 +23,31 @@ export function PageHeader({
 }) {
   return (
     <Box
-      position="sticky"
+      position={{ base: "static", md: "sticky" }}
       top="0"
       zIndex="10"
-      bg="bg.subtle"
+      bg={{ _light: "white", _dark: "gray.950" }}
       borderBottomWidth="1px"
-      borderColor="border.subtle"
+      borderColor="border"
       px={{ base: 4, md: 8 }}
       py={{ base: 3.5, md: 4.5 }}
     >
       <HStack justify="space-between" align="center" wrap="wrap" gap="3">
         <HStack gap="2" align="center" minW="0" flex="1">
           {backHref && (
-            <IconButton
-              asChild
-              variant="ghost"
-              size="md"
-              flexShrink={0}
-              aria-label={backLabel}
-              title={backLabel}
-            >
-              <NextLink href={backHref}>
-                <ArrowLeft size={20} />
-              </NextLink>
-            </IconButton>
+            <Tooltip content={backLabel}>
+              <IconButton
+                asChild
+                variant="ghost"
+                size="md"
+                flexShrink={0}
+                aria-label={backLabel}
+              >
+                <NextLink href={backHref}>
+                  <ArrowLeft size={20} />
+                </NextLink>
+              </IconButton>
+            </Tooltip>
           )}
           {(title || subtitle) && (
             <Stack gap="0.5" minW="0">

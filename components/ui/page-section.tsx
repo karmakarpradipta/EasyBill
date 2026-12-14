@@ -1,4 +1,8 @@
+"use client";
+
 import { Box, Flex, Heading, HStack } from "@chakra-ui/react";
+import { formatMessage } from "@/lib/i18n";
+import { useLanguage } from "@/components/language-provider";
 import { InfoTip } from "@/components/ui/toggle-tip";
 
 /**
@@ -13,6 +17,8 @@ export function PageSection({
   description?: string;
   children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
+
   return (
     <Flex
       direction={{ base: "column", lg: "row" }}
@@ -24,7 +30,12 @@ export function PageSection({
           {title}
         </Heading>
         {description && (
-          <InfoTip showArrow buttonProps={{ "aria-label": `${title} info` }}>
+          <InfoTip
+            showArrow
+            buttonProps={{
+              "aria-label": formatMessage(t.common.sectionInfoAria, { title }),
+            }}
+          >
             {description}
           </InfoTip>
         )}

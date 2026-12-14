@@ -31,19 +31,27 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
 
   const lang = normalizeLanguage(session.user.language);
-  const result = await queryBillsPage({
-    q,
-    fromDate,
-    toDate,
-    marketId,
-    trashed,
-    cursor,
-    limit,
-    lang,
-  });
+  try {
+    const result = await queryBillsPage({
+      q,
+      fromDate,
+      toDate,
+      marketId,
+      trashed,
+      cursor,
+      limit,
+      lang,
+    });
 
-  return NextResponse.json(result, {
-    status: 200,
-    headers: { "Cache-Control": "no-store" },
-  });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    console.error("Failed to fetch bills list:", err);
+    return NextResponse.json(
+      { error: "Failed to load bills." },
+      { status: 500 },
+    );
+  }
 }

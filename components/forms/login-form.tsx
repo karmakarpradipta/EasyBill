@@ -36,7 +36,7 @@ export function LoginForm() {
   const loginSchema = useMemo(
     () =>
       z.object({
-        email: z.string().email(t.validation.invalidEmail),
+        email: z.string().trim().email(t.validation.invalidEmail),
         password: z.string().min(1, t.validation.passwordRequired),
         rememberMe: z.boolean(),
       }),
@@ -76,7 +76,7 @@ export function LoginForm() {
     }
 
     toaster.create({
-      title: result.message,
+      title: t.auth.signedInToast,
       type: "success",
     });
     router.push("/dashboard");

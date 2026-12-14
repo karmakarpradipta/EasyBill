@@ -34,6 +34,7 @@ import {
 import { ListToolbar } from "@/components/ui/list-toolbar";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { MarketRow } from "@/lib/master-lists-query";
 
 export type { MarketRow };
@@ -187,11 +188,11 @@ export function MarketsManager({
       />
 
       <Stack gap="4">
-        <Table.ScrollArea p="px" >
+        <Table.ScrollArea p="px">
           <Table.Root size="lg" variant="outline" interactive stickyHeader bg="bg.panel">
-          <Table.Header>
-            <Table.Row fontSize="xl" fontWeight="bold">
-              <Table.ColumnHeader >{t.markets.colMarket}</Table.ColumnHeader>
+          <Table.Header bg="bg.emphasized">
+            <Table.Row>
+              <Table.ColumnHeader>{t.markets.colMarket}</Table.ColumnHeader>
               <Table.ColumnHeader>{t.markets.colCreated}</Table.ColumnHeader>
               <Table.ColumnHeader textAlign="end">
                 {t.common.actions}
@@ -222,28 +223,30 @@ export function MarketsManager({
                   </Table.Cell>
                   <Table.Cell textAlign="end">
                     <HStack justify="flex-end" gap="1">
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        colorPalette="green"
-                        aria-label={t.common.edit}
-                        title={t.common.edit}
-                        onClick={() => openEditModal(item)}
-                      >
-                        <SquarePen size={16} />
-                      </IconButton>
-                      <IconButton
-                        type="button"
-                        variant="ghost"
-                        size="md"
-                        colorPalette="red"
-                        aria-label={t.common.delete}
-                        title={t.common.delete}
-                        onClick={() => setMarketToDelete(item)}
-                      >
-                        <Trash2 size={16} />
-                      </IconButton>
+                      <Tooltip content={t.common.edit}>
+                        <IconButton
+                          type="button"
+                          variant="ghost"
+                          size="md"
+                          colorPalette="green"
+                          aria-label={t.common.edit}
+                          onClick={() => openEditModal(item)}
+                        >
+                          <SquarePen size={16} />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip content={t.common.delete}>
+                        <IconButton
+                          type="button"
+                          variant="ghost"
+                          size="md"
+                          colorPalette="red"
+                          aria-label={t.common.delete}
+                          onClick={() => setMarketToDelete(item)}
+                        >
+                          <Trash2 size={16} />
+                        </IconButton>
+                      </Tooltip>
                     </HStack>
                   </Table.Cell>
                 </Table.Row>
@@ -266,6 +269,7 @@ export function MarketsManager({
         open={isFormOpen}
         onOpenChange={(details) => handleFormOpenChange(details.open)}
         placement="center"
+        scrollBehavior="inside"
         size="md"
       >
         <Portal>
@@ -284,16 +288,18 @@ export function MarketsManager({
                     ? t.markets.editModalTitle
                     : t.markets.createModalTitle}
                 </Dialog.Title>
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting}
-                  onClick={() => handleFormOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
+                <Tooltip content={t.common.close}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t.common.close}
+                    disabled={isSubmitting}
+                    onClick={() => handleFormOpenChange(false)}
+                  >
+                    <X size={18} />
+                  </IconButton>
+                </Tooltip>
               </Dialog.Header>
 
               <form onSubmit={handleSubmit(onSubmit)} noValidate>

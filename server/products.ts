@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -61,11 +61,16 @@ const updatePackUnitSchema = packUnitFieldsSchema.extend({
   id: z.string().uuid("Invalid pack unit ID."),
 });
 
-function revalidateProductPaths() {
+function revalidateProductPaths(productId?: string) {
+  updateTag("products");
+  updateTag("dashboard-overview");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/products");
+  if (productId) {
+    revalidatePath(`/dashboard/products/${productId}`);
+  }
   revalidatePath("/dashboard/units");
-  revalidatePath("/dashboard/bills/new");
+  revalidatePath("/dashboard/bills", "layout");
   revalidatePath("/dashboard/trash");
 }
 
@@ -162,13 +167,43 @@ export async function updateProduct(input: {
   }
 
   const [baseUnit] = await db
-    .select({ id: units.id })
+    .select({
+      id: units.id,
+      isSoftDeleted: units.isSoftDeleted,
+      allowDecimal: units.allowDecimal,
+    })
     .from(units)
     .where(eq(units.id, parsed.data.baseUnitId))
     .limit(1);
 
-  if (!baseUnit) {
+  if (!baseUnit || baseUnit.isSoftDeleted) {
     return { success: false, message: "Selected base unit was not found." };
+  }
+
+  if (!baseUnit.allowDecimal) {
+    const packRows = await db
+      .select({ quantityInBase: productPackUnits.quantityInBase })
+      .from(productPackUnits)
+      .where(
+        and(
+          eq(productPackUnits.productId, parsed.data.id),
+          eq(productPackUnits.isSoftDeleted, false),
+        ),
+      );
+    const hasFractionalPack = packRows.some(
+      (pack) => !parseDecimalInput(pack.quantityInBase, {
+        scale: 0,
+        maxIntegerDigits: 11,
+        allowZero: false,
+      }),
+    );
+    if (hasFractionalPack) {
+      return {
+        success: false,
+        message:
+          "Cannot switch to a whole-number unit while fractional pack quantities exist.",
+      };
+    }
   }
 
   try {
@@ -180,14 +215,16 @@ export async function updateProduct(input: {
         baseUnitId: parsed.data.baseUnitId,
         defaultRate: normalizedRate,
       })
-      .where(eq(products.id, parsed.data.id))
+      .where(
+        and(eq(products.id, parsed.data.id), eq(products.isSoftDeleted, false)),
+      )
       .returning({ id: products.id });
 
     if (updated.length === 0) {
       return { success: false, message: "Product not found." };
     }
 
-    revalidateProductPaths();
+    revalidateProductPaths(parsed.data.id);
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -225,7 +262,7 @@ export async function deleteProduct(id: string): Promise<ActionResult> {
     return { success: false, message: "Product not found." };
   }
 
-  revalidateProductPaths();
+  revalidateProductPaths(parsed.data.id);
   return { success: true };
 }
 
@@ -241,7 +278,13 @@ async function validatePackFields(input: {
     })
     .from(products)
     .innerJoin(units, eq(products.baseUnitId, units.id))
-    .where(eq(products.id, input.productId))
+    .where(
+      and(
+        eq(products.id, input.productId),
+        eq(products.isSoftDeleted, false),
+        eq(units.isSoftDeleted, false),
+      ),
+    )
     .limit(1);
 
   if (!row) {
@@ -308,7 +351,7 @@ export async function createPackUnit(input: {
       quantityInBase: validated.normalizedQty,
       rate: validated.normalizedRate,
     });
-    revalidatePath("/dashboard/products");
+    revalidateProductPaths(parsed.data.productId);
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -358,6 +401,7 @@ export async function updatePackUnit(input: {
         and(
           eq(productPackUnits.id, parsed.data.id),
           eq(productPackUnits.productId, parsed.data.productId),
+          eq(productPackUnits.isSoftDeleted, false),
         ),
       )
       .returning({ id: productPackUnits.id });
@@ -366,7 +410,7 @@ export async function updatePackUnit(input: {
       return { success: false, message: "Pack unit not found." };
     }
 
-    revalidatePath("/dashboard/products");
+    revalidateProductPaths(parsed.data.productId);
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -390,15 +434,27 @@ export async function deletePackUnit(id: string): Promise<ActionResult> {
 
   try {
     const deleted = await db
-      .delete(productPackUnits)
-      .where(eq(productPackUnits.id, parsed.data.id))
-      .returning({ id: productPackUnits.id });
+      .update(productPackUnits)
+      .set({
+        isSoftDeleted: true,
+        deletedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(productPackUnits.id, parsed.data.id),
+          eq(productPackUnits.isSoftDeleted, false),
+        ),
+      )
+      .returning({
+        id: productPackUnits.id,
+        productId: productPackUnits.productId,
+      });
 
     if (deleted.length === 0) {
       return { success: false, message: "Pack unit not found." };
     }
 
-    revalidateProductPaths();
+    revalidateProductPaths(deleted[0].productId);
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23503") {

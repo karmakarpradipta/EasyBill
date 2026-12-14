@@ -143,7 +143,7 @@ export function OtpPasswordResetForm({
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
       <Stack gap="4">
         <Field.Root invalid={!!errors.otp}>
-          <HStack justify="space-between" w="full">
+          <HStack justify="space-between" w="full" wrap="wrap" gap="2">
             <Field.Label textStyle="md">
               {t.auth.verificationCodeLabel}
             </Field.Label>
@@ -168,12 +168,12 @@ export function OtpPasswordResetForm({
             render={({ field }) => (
               <PinInput.Root
                 otp
-                size="lg"
+                size={{ base: "md", sm: "lg" }}
                 value={Array.from({ length: 6 }, (_, i) => field.value[i] ?? "")}
                 onValueChange={(details) => field.onChange(details.valueAsString)}
               >
                 <PinInput.HiddenInput />
-                <PinInput.Control>
+                <PinInput.Control gap={{ base: "1.5", sm: "2" }}>
                   {[0, 1, 2, 3, 4, 5].map((index) => (
                     <PinInput.Input key={index} index={index} />
                   ))}

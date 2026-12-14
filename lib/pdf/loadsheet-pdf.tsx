@@ -3,17 +3,18 @@ import type { LoadsheetData } from "@/lib/loadsheet-data";
 import { buildLoadsheetModel } from "@/lib/loadsheet-model";
 import { PdfText } from "@/lib/pdf/pdf-text";
 
-const BORDER_OUTER = "#1F2937";
-const BORDER_INNER = "#D1D5DB";
-const BORDER_ROW = "#E5E7EB";
+const BORDER_OUTER = "#000000";
+const BORDER_INNER = "#000000";
+const BORDER_ROW = "#000000";
+const TEXT_BLACK = "#000000";
 
 const styles = StyleSheet.create({
   page: {
     paddingTop: 22,
     paddingBottom: 22,
     paddingHorizontal: 22,
-    fontSize: 8.5,
-    color: "#111827",
+    fontSize: 9,
+    color: TEXT_BLACK,
     backgroundColor: "#FFFFFF",
   },
   pageBorder: {
@@ -34,11 +35,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   topStripTitle: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: 700,
     letterSpacing: 1,
     textAlign: "center",
-    color: "#111827",
+    color: TEXT_BLACK,
   },
   detailsRow: {
     flexDirection: "row",
@@ -66,20 +67,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   metaKey: {
-    fontSize: 8,
-    color: "#4B5563",
+    fontSize: 8.6,
+    fontWeight: 700,
+    color: TEXT_BLACK,
   },
   metaVal: {
-    fontSize: 8,
+    fontSize: 8.8,
     fontWeight: 700,
-    color: "#111827",
+    color: TEXT_BLACK,
     textAlign: "right",
     flexShrink: 1,
     maxWidth: "70%",
   },
   metaValMuted: {
-    fontSize: 7.5,
-    color: "#374151",
+    fontSize: 8.4,
+    color: TEXT_BLACK,
     textAlign: "right",
     flexShrink: 1,
     maxWidth: "70%",
@@ -114,18 +116,18 @@ const styles = StyleSheet.create({
   colBills: { width: "9%" },
   colAmount: { width: "15%" },
   thText: {
-    fontSize: 8,
+    fontSize: 8.6,
     fontWeight: 700,
-    color: "#111827",
+    color: TEXT_BLACK,
   },
   tdBold: {
-    fontSize: 8.3,
+    fontSize: 8.8,
     fontWeight: 700,
-    color: "#111827",
+    color: TEXT_BLACK,
   },
   tdMuted: {
-    fontSize: 8.2,
-    color: "#374151",
+    fontSize: 8.7,
+    color: TEXT_BLACK,
   },
   alignCenter: {
     textAlign: "center",
@@ -141,8 +143,8 @@ const styles = StyleSheet.create({
     borderBottomColor: BORDER_INNER,
   },
   emptyText: {
-    fontSize: 8.5,
-    color: "#4B5563",
+    fontSize: 9,
+    color: TEXT_BLACK,
   },
   grandTotalRow: {
     flexDirection: "row",
@@ -164,9 +166,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   grandTotalText: {
-    fontSize: 9,
+    fontSize: 9.8,
     fontWeight: 700,
-    color: "#111827",
+    color: TEXT_BLACK,
     textAlign: "right",
   },
   wordsStrip: {
@@ -177,13 +179,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   wordsLabel: {
-    fontSize: 8,
-    color: "#4B5563",
+    fontSize: 8.5,
+    fontWeight: 700,
+    color: TEXT_BLACK,
   },
   wordsValue: {
-    fontSize: 8.2,
+    fontSize: 8.8,
     fontWeight: 700,
-    color: "#111827",
+    color: TEXT_BLACK,
   },
 });
 

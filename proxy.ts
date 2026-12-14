@@ -7,7 +7,7 @@ export function proxy(request: NextRequest) {
 
   if (pathname === "/") {
     return NextResponse.redirect(
-      new URL(sessionCookie ? "/dashboard" : "/login", request.url)
+      new URL(sessionCookie ? "/dashboard" : "/login", request.url),
     );
   }
 
@@ -15,16 +15,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (
-    (pathname === "/login" || pathname === "/forgot-password") &&
-    sessionCookie
-  ) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/login", "/forgot-password"],
+  matcher: ["/", "/dashboard/:path*"],
 };

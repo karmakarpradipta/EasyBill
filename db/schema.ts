@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+  bigint,
   pgTable,
   text,
   timestamp,
@@ -14,19 +15,23 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").default(false).notNull(),
-  image: text("image"),
-  language: text("language").default("en").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at")
-    .defaultNow()
-    .$onUpdate(() => /* @__PURE__ */ new Date())
-    .notNull(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").default(false).notNull(),
+    image: text("image"),
+    language: text("language").default("en").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [index("user_created_id_idx").on(table.createdAt, table.id)],
+);
 
 export const session = pgTable(
   "session",
@@ -86,6 +91,13 @@ export const verification = pgTable(
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
+
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
@@ -155,7 +167,9 @@ export const businessProfile = pgTable(
 
     // Bill header fields. All optional; the bill only shows the ones that are filled.
     businessName: text("business_name"),
+    businessNameBn: text("business_name_bn"),
     address: text("address"),
+    addressBn: text("address_bn"),
     phone: text("phone"),
     email: text("email"),
     // Logo is stored in the DB as a data URL (no object storage). Keep it small, resize on upload.
@@ -199,9 +213,16 @@ export const units = pgTable(
     uniqueIndex("units_name_unique")
       .on(sql`lower(${table.name})`)
       .where(sql`${table.isSoftDeleted} = false`),
+    index("units_active_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("units_trash_deleted_idx")
       .on(table.deletedAt, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("units_trash_sort_idx")
+      .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
+      .where(sql`${table.isSoftDeleted} = true`),
+    index("units_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   ],
 );
 
@@ -227,10 +248,20 @@ export const products = pgTable(
     uniqueIndex("products_name_unique")
       .on(sql`lower(${table.name})`)
       .where(sql`${table.isSoftDeleted} = false`),
+    index("products_active_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("products_base_unit_idx").on(table.baseUnitId),
+    index("products_base_unit_active_idx")
+      .on(table.baseUnitId)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("products_trash_deleted_idx")
       .on(table.deletedAt, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("products_trash_sort_idx")
+      .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
+      .where(sql`${table.isSoftDeleted} = true`),
+    index("products_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
     check("products_rate_non_negative", sql`${table.defaultRate} >= 0`),
   ],
 );
@@ -249,14 +280,18 @@ export const productPackUnits = pgTable(
     quantityInBase: qty("quantity_in_base").notNull(), // 12 (base units per pack)
     // Rate for one pack. Prefill in the UI as quantityInBase * product.defaultRate.
     rate: money("rate").notNull(),
+    isSoftDeleted: boolean("is_soft_deleted").default(false).notNull(),
+    deletedAt: timestamp("deleted_at"),
     ...timestamps,
   },
   (table) => [
     index("pack_units_product_idx").on(table.productId),
-    uniqueIndex("pack_units_product_name_unique").on(
-      table.productId,
-      sql`lower(${table.name})`,
-    ),
+    index("pack_units_product_active_idx")
+      .on(table.productId)
+      .where(sql`${table.isSoftDeleted} = false`),
+    uniqueIndex("pack_units_product_name_unique")
+      .on(table.productId, sql`lower(${table.name})`)
+      .where(sql`${table.isSoftDeleted} = false`),
     check("pack_units_qty_positive", sql`${table.quantityInBase} > 0`),
     check("pack_units_rate_non_negative", sql`${table.rate} >= 0`),
   ],
@@ -279,9 +314,16 @@ export const markets = pgTable(
     uniqueIndex("markets_name_unique")
       .on(sql`lower(${table.name})`)
       .where(sql`${table.isSoftDeleted} = false`),
+    index("markets_active_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("markets_trash_deleted_idx")
       .on(table.deletedAt, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("markets_trash_sort_idx")
+      .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
+      .where(sql`${table.isSoftDeleted} = true`),
+    index("markets_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   ],
 );
 
@@ -302,13 +344,26 @@ export const customers = pgTable(
   },
   (table) => [
     index("customers_market_idx").on(table.marketId),
+    index("customers_market_active_idx")
+      .on(table.marketId)
+      .where(sql`${table.isSoftDeleted} = false`),
     // Same name allowed in different markets, not twice in the same market
     uniqueIndex("customers_market_name_unique")
       .on(table.marketId, sql`lower(${table.name})`)
       .where(sql`${table.isSoftDeleted} = false`),
+    index("customers_active_name_idx")
+      .on(table.name, table.id)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("customers_trash_deleted_idx")
       .on(table.deletedAt, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("customers_trash_sort_idx")
+      .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
+      .where(sql`${table.isSoftDeleted} = true`),
+    index("customers_name_trgm_idx").using(
+      "gin",
+      table.name.op("gin_trgm_ops"),
+    ),
   ],
 );
 
@@ -376,7 +431,13 @@ export const bills = pgTable(
     ),
     index("bills_date_idx").on(table.billDate),
     index("bills_customer_idx").on(table.customerId),
+    index("bills_customer_active_idx")
+      .on(table.customerId)
+      .where(sql`${table.isSoftDeleted} = false`),
     index("bills_market_date_idx").on(table.marketId, table.billDate),
+    index("bills_market_active_idx")
+      .on(table.marketId, table.billDate)
+      .where(sql`${table.isSoftDeleted} = false`),
     // Fast listing of live bills only
     index("bills_active_date_idx")
       .on(table.billDate, table.createdAt, table.id)
@@ -385,6 +446,17 @@ export const bills = pgTable(
     index("bills_trash_deleted_idx")
       .on(table.deletedAt, table.createdAt, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("bills_trash_sort_idx")
+      .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
+      .where(sql`${table.isSoftDeleted} = true`),
+    index("bills_number_trgm_idx").using(
+      "gin",
+      table.billNumber.op("gin_trgm_ops"),
+    ),
+    index("bills_customer_name_trgm_idx").using(
+      "gin",
+      table.customerName.op("gin_trgm_ops"),
+    ),
     check(
       "bills_totals_consistent",
       sql`${table.totalAmount} = ${table.subtotal} - ${table.totalDiscount}`,

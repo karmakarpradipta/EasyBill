@@ -36,15 +36,23 @@ export async function handleInfiniteListGet<T>(
     rawParams[key] = value;
   });
 
-  const payload = await loader({
-    rawParams,
-    cursor: url.searchParams.get("cursor"),
-    rawLimit: url.searchParams.get("limit"),
-    lang: normalizeLanguage(session.user.language),
-  });
+  try {
+    const payload = await loader({
+      rawParams,
+      cursor: url.searchParams.get("cursor"),
+      rawLimit: url.searchParams.get("limit"),
+      lang: normalizeLanguage(session.user.language),
+    });
 
-  return NextResponse.json(payload, {
-    status: 200,
-    headers: { "Cache-Control": "no-store" },
-  });
+    return NextResponse.json(payload, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (err) {
+    console.error("Failed to load paginated list:", err);
+    return NextResponse.json(
+      { error: "Failed to load list items." },
+      { status: 500 },
+    );
+  }
 }

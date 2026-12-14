@@ -15,20 +15,23 @@ import {
 } from "@chakra-ui/react";
 import { ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
+import { Tooltip } from "@/components/ui/tooltip";
 import { formatMessage } from "@/lib/i18n";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-function OtpDialogBody({
+export function OtpDialogBody({
   email,
   onVerify,
   onResend,
   onClose,
+  onBusyChange,
 }: {
   email: string;
   onVerify: (otp: string) => Promise<void>;
   onResend: () => Promise<void>;
   onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { t } = useLanguage();
   const [otp, setOtp] = useState("");
@@ -36,6 +39,11 @@ function OtpDialogBody({
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onBusyChange(isVerifying || isResending);
+    return () => onBusyChange(false);
+  }, [isResending, isVerifying, onBusyChange]);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -83,16 +91,18 @@ function OtpDialogBody({
         borderBottomWidth="1px"
         alignItems="center"
       >
-        <IconButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={t.common.back}
-          disabled={isVerifying}
-          onClick={onClose}
-        >
-          <ArrowLeft size={18} />
-        </IconButton>
+        <Tooltip content={t.common.back}>
+          <IconButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t.common.back}
+            disabled={isVerifying || isResending}
+            onClick={onClose}
+          >
+            <ArrowLeft size={18} />
+          </IconButton>
+        </Tooltip>
         <Dialog.Title flex="1" textAlign="center" textStyle="lg">
           {t.otpDialog.title}
         </Dialog.Title>
@@ -113,7 +123,7 @@ function OtpDialogBody({
           <PinInput.Root
             otp
             autoFocus
-            size="xl"
+            size={{ base: "md", sm: "xl" }}
             disabled={isVerifying}
             invalid={!!error}
             value={Array.from({ length: 6 }, (_, i) => otp[i] ?? "")}
@@ -124,7 +134,7 @@ function OtpDialogBody({
             onValueComplete={(details) => void handleComplete(details.valueAsString)}
           >
             <PinInput.HiddenInput />
-            <PinInput.Control gap="2.5">
+            <PinInput.Control gap={{ base: "1.5", sm: "2.5" }}>
               {[0, 1, 2, 3, 4, 5].map((index) => (
                 <PinInput.Input key={index} index={index} rounded="lg" />
               ))}
@@ -180,11 +190,19 @@ export function OtpVerificationDialog({
   onVerify: (otp: string) => Promise<void>;
   onResend: () => Promise<void>;
 }) {
+  const [isBusy, setIsBusy] = useState(false);
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (!nextOpen && isBusy) return;
+    onOpenChange(nextOpen);
+  }
+
   return (
     <Dialog.Root
       open={open}
-      onOpenChange={(details) => onOpenChange(details.open)}
+      onOpenChange={(details) => handleDialogOpenChange(details.open)}
       placement="center"
+      scrollBehavior="inside"
       size="md"
     >
       <Portal>
@@ -196,7 +214,8 @@ export function OtpVerificationDialog({
                 email={email}
                 onVerify={onVerify}
                 onResend={onResend}
-                onClose={() => onOpenChange(false)}
+                onClose={() => handleDialogOpenChange(false)}
+                onBusyChange={setIsBusy}
               />
             )}
           </Dialog.Content>

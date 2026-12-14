@@ -421,6 +421,7 @@ export function CustomersManager({
         open={isFormOpen}
         onOpenChange={(details) => handleFormOpenChange(details.open)}
         placement="center"
+        scrollBehavior="inside"
         size="md"
       >
         <Portal>
@@ -439,16 +440,18 @@ export function CustomersManager({
                     ? t.customers.editModalTitle
                     : t.customers.createModalTitle}
                 </Dialog.Title>
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting}
-                  onClick={() => handleFormOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
+                <Tooltip content={t.common.close}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t.common.close}
+                    disabled={isSubmitting}
+                    onClick={() => handleFormOpenChange(false)}
+                  >
+                    <X size={18} />
+                  </IconButton>
+                </Tooltip>
               </Dialog.Header>
 
               <form onSubmit={handleSubmit(onSubmit)} noValidate>

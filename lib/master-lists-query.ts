@@ -1,3 +1,4 @@
+import { cacheLife, cacheTag } from "next/cache";
 import {
   and,
   asc,
@@ -12,8 +13,6 @@ import {
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import {
-  billItems,
-  bills,
   customers,
   markets,
   productPackUnits,
@@ -21,8 +20,7 @@ import {
   units,
   user,
 } from "@/db/schema";
-import { formatDate, type Language } from "@/lib/i18n";
-import { UUID_REGEX } from "@/lib/loadsheet-data";
+import { formatTimestamp, type Language } from "@/lib/i18n";
 import {
   nameCursorSchema,
   buildNameCursorClause,
@@ -30,6 +28,8 @@ import {
   decodeCursorPayload,
   encodeCursorPayload,
   INFINITE_PAGE_SIZE,
+  isValidPgTimestamp,
+  UUID_REGEX,
 } from "@/lib/pagination";
 import type {
   PackUnitRow,
@@ -67,6 +67,12 @@ export interface UnitOption {
 export interface ProductRow extends ProductWithPacks {
   baseUnitId: string;
   isInUse: boolean;
+}
+
+export interface ProductDetail extends ProductRow {
+  billCount: number;
+  createdLabel: string;
+  updatedLabel: string;
 }
 
 export interface MarketRow {
@@ -130,6 +136,10 @@ export function parseMarketFilterParam(
 }
 
 export async function getCustomerFilterMarkets(): Promise<MarketOption[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("markets");
+
   const rows = await db
     .select({
       id: markets.id,
@@ -190,7 +200,7 @@ export async function queryCustomersPage(input: {
       phone: customers.phone,
       email: customers.email,
       address: customers.address,
-      activeBillCount: sql<number>`(select count(*)::int from ${bills} where ${bills.customerId} = ${customers.id} and ${bills.isSoftDeleted} = false)`,
+      activeBillCount: sql<number>`(select count(*)::int from "bills" b where b."customer_id" = "customers"."id" and b."is_soft_deleted" = false)`,
     })
     .from(customers)
     .innerJoin(markets, eq(customers.marketId, markets.id))
@@ -227,6 +237,10 @@ export async function queryCustomersPage(input: {
 }
 
 export async function getProductFormUnits(): Promise<UnitOption[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("units");
+
   const rows = await db
     .select({
       id: units.id,
@@ -286,7 +300,6 @@ export async function queryProductsPage(input: {
       baseUnitSymbol: units.symbol,
       baseUnitAllowDecimal: units.allowDecimal,
       defaultRate: products.defaultRate,
-      inUse: sql<boolean>`exists(select 1 from ${billItems} where ${billItems.productId} = ${products.id})`,
     })
     .from(products)
     .innerJoin(units, eq(products.baseUnitId, units.id))
@@ -316,7 +329,12 @@ export async function queryProductsPage(input: {
             rate: productPackUnits.rate,
           })
           .from(productPackUnits)
-          .where(inArray(productPackUnits.productId, productIds))
+          .where(
+            and(
+              inArray(productPackUnits.productId, productIds),
+              eq(productPackUnits.isSoftDeleted, false),
+            ),
+          )
           .orderBy(asc(productPackUnits.name))
       : [];
 
@@ -345,11 +363,100 @@ export async function queryProductsPage(input: {
       baseUnitSymbol: row.baseUnitSymbol ?? null,
       baseUnitAllowDecimal: row.baseUnitAllowDecimal,
       defaultRate: row.defaultRate,
-      isInUse: Boolean(row.inUse),
+      isInUse: false,
       packUnits: packsByProduct.get(row.id) ?? [],
     })),
     nextCursor,
     hasMore,
+  };
+}
+
+/**
+ * Fetches full product metadata, base unit settings, bill usage count, and all
+ * configured pack units for `/dashboard/products/[id]`.
+ */
+export async function getProductDetail(
+  id: string,
+  lang: Language,
+): Promise<ProductDetail | null> {
+  if (!UUID_REGEX.test(id)) return null;
+
+  const [productRows, packRows] = await Promise.all([
+    db
+      .select({
+        id: products.id,
+        name: products.name,
+        nameBn: products.nameBn,
+        baseUnitId: products.baseUnitId,
+        baseUnitName: units.name,
+        baseUnitNameBn: units.nameBn,
+        baseUnitSymbol: units.symbol,
+        baseUnitAllowDecimal: units.allowDecimal,
+        defaultRate: products.defaultRate,
+        createdAt: products.createdAt,
+        updatedAt: products.updatedAt,
+        billCount: sql<number>`(
+          select count(distinct bi."bill_id")::int
+          from "bill_items" bi
+          inner join "bills" b on bi."bill_id" = b."id"
+          where bi."product_id" = "products"."id"
+            and b."is_soft_deleted" = false
+        )`,
+      })
+      .from(products)
+      .innerJoin(units, eq(products.baseUnitId, units.id))
+      .where(
+        and(
+          eq(products.id, id),
+          eq(products.isSoftDeleted, false),
+          eq(units.isSoftDeleted, false),
+        ),
+      )
+      .limit(1),
+    db
+      .select({
+        id: productPackUnits.id,
+        productId: productPackUnits.productId,
+        name: productPackUnits.name,
+        nameBn: productPackUnits.nameBn,
+        quantityInBase: productPackUnits.quantityInBase,
+        rate: productPackUnits.rate,
+      })
+      .from(productPackUnits)
+      .where(
+        and(
+          eq(productPackUnits.productId, id),
+          eq(productPackUnits.isSoftDeleted, false),
+        ),
+      )
+      .orderBy(asc(productPackUnits.name)),
+  ]);
+
+  const row = productRows[0];
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    name: row.name,
+    nameBn: row.nameBn ?? null,
+    baseUnitId: row.baseUnitId,
+    baseUnitName: row.baseUnitName,
+    baseUnitNameBn: row.baseUnitNameBn ?? null,
+    baseUnitSymbol: row.baseUnitSymbol ?? null,
+    baseUnitAllowDecimal: row.baseUnitAllowDecimal,
+    defaultRate: row.defaultRate,
+    isInUse: row.billCount > 0,
+    billCount: Number(row.billCount ?? 0),
+    createdLabel: formatTimestamp(row.createdAt, lang),
+    updatedLabel: formatTimestamp(row.updatedAt, lang),
+    packUnits: packRows.map((pack) => ({
+      id: pack.id,
+      productId: pack.productId,
+      name: pack.name,
+      nameBn: pack.nameBn ?? null,
+      quantityInBase: pack.quantityInBase,
+      rate: pack.rate,
+    })),
   };
 }
 
@@ -381,8 +488,8 @@ export async function queryMarketsPage(input: {
       name: markets.name,
       nameBn: markets.nameBn,
       createdAt: markets.createdAt,
-      activeCustomerCount: sql<number>`(select count(*)::int from ${customers} where ${customers.marketId} = ${markets.id} and ${customers.isSoftDeleted} = false)`,
-      activeBillCount: sql<number>`(select count(*)::int from ${bills} where ${bills.marketId} = ${markets.id} and ${bills.isSoftDeleted} = false)`,
+      activeCustomerCount: sql<number>`(select count(*)::int from "customers" c where c."market_id" = "markets"."id" and c."is_soft_deleted" = false)`,
+      activeBillCount: sql<number>`(select count(*)::int from "bills" b where b."market_id" = "markets"."id" and b."is_soft_deleted" = false)`,
     })
     .from(markets)
     .where(and(...filters))
@@ -403,7 +510,7 @@ export async function queryMarketsPage(input: {
       id: row.id,
       name: row.name,
       nameBn: row.nameBn ?? null,
-      createdLabel: formatDate(row.createdAt, input.lang),
+      createdLabel: formatTimestamp(row.createdAt, input.lang),
       isInUse:
         Number(row.activeCustomerCount ?? 0) > 0 ||
         Number(row.activeBillCount ?? 0) > 0,
@@ -444,7 +551,7 @@ export async function queryUnitsPage(input: {
       symbol: units.symbol,
       nameBn: units.nameBn,
       allowDecimal: units.allowDecimal,
-      productCount: sql<number>`(select count(*)::int from ${products} where ${products.baseUnitId} = ${units.id} and ${products.isSoftDeleted} = false)`,
+      productCount: sql<number>`(select count(*)::int from "products" p where p."base_unit_id" = "units"."id" and p."is_soft_deleted" = false)`,
     })
     .from(units)
     .where(and(...filters))
@@ -475,7 +582,10 @@ export async function queryUnitsPage(input: {
 }
 
 const userCursorSchema = z.object({
-  createdAt: z.string().min(1),
+  createdAt: z
+    .string()
+    .min(1)
+    .refine((v) => isValidPgTimestamp(v), "Invalid timestamp"),
   id: z.string().min(1),
 });
 
@@ -532,7 +642,7 @@ export async function queryUsersPage(input: {
       name: row.name,
       email: row.email,
       image: row.image ?? null,
-      createdLabel: formatDate(row.createdAt, input.lang),
+      createdLabel: formatTimestamp(row.createdAt, input.lang),
     })),
     nextCursor,
     hasMore,

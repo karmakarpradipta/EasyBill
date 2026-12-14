@@ -11,11 +11,46 @@ export const STORAGE_BUCKET =
 export const AVATAR_FOLDER = "profile-images";
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
-const ALLOWED_IMAGE_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
+const AVATAR_KEY_REGEX =
+  /^profile-images\/[^/]+\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
+
+type DetectedImageFormat = {
+  ext: "jpg" | "png" | "webp";
+  mime: "image/jpeg" | "image/png" | "image/webp";
 };
+
+function detectImageFormat(buf: Buffer): DetectedImageFormat | null {
+  if (buf.length < 12) return null;
+
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { ext: "png", mime: "image/png" };
+  }
+
+  // WebP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { ext: "webp", mime: "image/webp" };
+  }
+
+  return null;
+}
 
 function getStorageEndpoint(): string {
   const endpoint = process.env.AWS_ENDPOINT_URL_S3?.replace(/\/+$/, "");
@@ -33,8 +68,8 @@ export class AvatarValidationError extends Error {
 }
 
 /**
- * Validates and uploads a profile image under `profile-images/<userId>/` in
- * the Neon Object Storage bucket and returns its key and public URL.
+ * Validates image size and binary signature (PNG, JPEG, WebP), then uploads to
+ * `profile-images/<userId>/` in Neon Object Storage with safe Content-Disposition.
  */
 export async function uploadProfileImage({
   userId,
@@ -43,27 +78,32 @@ export async function uploadProfileImage({
   userId: string;
   file: File;
 }): Promise<{ key: string; url: string }> {
-  const ext = ALLOWED_IMAGE_TYPES[file.type];
-  if (!ext) {
-    throw new AvatarValidationError(
-      "Unsupported image type. Please upload a PNG, JPEG, or WebP image.",
-    );
-  }
-
   if (file.size === 0 || file.size > MAX_AVATAR_BYTES) {
     throw new AvatarValidationError("Image must be 5 MB or smaller.");
   }
 
-  const endpoint = getStorageEndpoint();
-  const key = `${AVATAR_FOLDER}/${userId}/${crypto.randomUUID()}.${ext}`;
   const body = Buffer.from(await file.arrayBuffer());
+  if (body.length === 0 || body.length > MAX_AVATAR_BYTES) {
+    throw new AvatarValidationError("Image must be 5 MB or smaller.");
+  }
+
+  const detected = detectImageFormat(body);
+  if (!detected) {
+    throw new AvatarValidationError(
+      "Unsupported image type. Please upload a valid PNG, JPEG, or WebP image.",
+    );
+  }
+
+  const endpoint = getStorageEndpoint();
+  const key = `${AVATAR_FOLDER}/${userId}/${crypto.randomUUID()}.${detected.ext}`;
 
   await s3.send(
     new PutObjectCommand({
       Bucket: STORAGE_BUCKET,
       Key: key,
       Body: body,
-      ContentType: file.type,
+      ContentType: detected.mime,
+      ContentDisposition: "attachment",
       CacheControl: "public, max-age=31536000, immutable",
     }),
   );
@@ -75,7 +115,8 @@ export async function uploadProfileImage({
 }
 
 /**
- * Extracts the bucket object key if `imageUrl` points to an avatar owned by `userId`.
+ * Extracts and validates the bucket object key if `imageUrl` points strictly
+ * to an avatar owned by `userId` in the configured S3 bucket.
  */
 export function extractUserAvatarKey(
   imageUrl: string | null | undefined,
@@ -86,11 +127,26 @@ export function extractUserAvatarKey(
   const endpoint = process.env.AWS_ENDPOINT_URL_S3?.replace(/\/+$/, "");
   if (!endpoint) return null;
 
-  const prefix = `${endpoint}/${STORAGE_BUCKET}/`;
-  if (!imageUrl.startsWith(prefix)) return null;
+  try {
+    const endpointUrl = new URL(endpoint);
+    const parsed = new URL(imageUrl);
+    if (parsed.origin !== endpointUrl.origin) return null;
 
-  const key = imageUrl.slice(prefix.length);
-  return key.startsWith(`${AVATAR_FOLDER}/${userId}/`) ? key : null;
+    const bucketPrefix = `/${STORAGE_BUCKET}/`;
+    if (!parsed.pathname.startsWith(bucketPrefix)) return null;
+
+    const key = parsed.pathname.slice(bucketPrefix.length);
+    if (
+      !key.startsWith(`${AVATAR_FOLDER}/${userId}/`) ||
+      !AVATAR_KEY_REGEX.test(key)
+    ) {
+      return null;
+    }
+
+    return key;
+  } catch {
+    return null;
+  }
 }
 
 /**

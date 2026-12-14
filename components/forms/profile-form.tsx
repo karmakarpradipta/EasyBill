@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
@@ -8,30 +9,43 @@ import { z } from "zod";
 import {
   Alert,
   Avatar,
+  Box,
   Button,
   Field,
   HStack,
+  IconButton,
   Input,
   Separator,
+  Spinner,
   Stack,
+  Text,
 } from "@chakra-ui/react";
-import { Trash2, Upload } from "lucide-react";
+import { KeyRound, Trash2, Upload } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import { createStrongPasswordSchema } from "@/lib/password";
+import { AVATAR_PRESETS } from "@/lib/avatar-presets";
 import { useLanguage } from "@/components/language-provider";
-import { OtpVerificationDialog } from "@/components/ui/otp-verification-dialog";
 import { PageSection } from "@/components/ui/page-section";
-import { PasswordInput } from "@/components/ui/password-input";
-import { PasswordStrength } from "@/components/ui/password-strength";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
+
+const AvatarAdjustDialog = dynamic(
+  () =>
+    import("@/components/ui/avatar-picker-dialog").then(
+      (mod) => mod.AvatarAdjustDialog,
+    ),
+  { ssr: false },
+);
+
+const UpdatePasswordDialog = dynamic(
+  () =>
+    import("@/components/ui/update-password-dialog").then(
+      (mod) => mod.UpdatePasswordDialog,
+    ),
+  { ssr: false },
+);
 
 interface ProfileValues {
   name: string;
-}
-
-interface PasswordValues {
-  password: string;
-  confirmPassword: string;
 }
 
 export interface ProfileUser {
@@ -53,30 +67,21 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
     [t.validation.nameMin],
   );
 
-  const passwordSchema = useMemo(
-    () =>
-      z
-        .object({
-          password: createStrongPasswordSchema(t.validation),
-          confirmPassword: z
-            .string()
-            .min(1, t.validation.confirmPasswordRequired),
-        })
-        .refine((data) => data.password === data.confirmPassword, {
-          message: t.validation.passwordsMismatch,
-          path: ["confirmPassword"],
-        }),
-    [t.validation],
-  );
-
   const [imageUrl, setImageUrl] = useState<string | null>(user.image);
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [pendingCropSrc, setPendingCropSrc] = useState<string | null>(null);
+  const [applyingPresetId, setApplyingPresetId] = useState<string | null>(null);
   const [isRemovingImage, setIsRemovingImage] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
-  const [pendingPassword, setPendingPassword] = useState<string | null>(null);
-  const [isOtpOpen, setIsOtpOpen] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
+  useEffect(() => {
+    return () => {
+      if (pendingCropSrc) {
+        URL.revokeObjectURL(pendingCropSrc);
+      }
+    };
+  }, [pendingCropSrc]);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
   const {
     control,
@@ -91,41 +96,43 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
     },
   });
 
-  const {
-    control: passwordControl,
-    register: registerPassword,
-    handleSubmit: handlePasswordSubmit,
-    reset: resetPasswordForm,
-    formState: { errors: passwordErrors, isSubmitting: isRequestingOtp },
-  } = useForm<PasswordValues>({
-    resolver: zodResolver(passwordSchema),
-    defaultValues: {
-      password: "",
-      confirmPassword: "",
-    },
-  });
-
   const watchedName = useWatch({ control, name: "name" });
-  const watchedPassword = useWatch({
-    control: passwordControl,
-    name: "password",
-  });
   const currentName = watchedName || user.name;
 
-  async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+  const ACCEPTED_AVATAR_TYPES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+  ]);
+  const MAX_PRE_CROP_BYTES = 20 * 1024 * 1024;
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
 
-    setProfileError(null);
-    setIsUploadingImage(true);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
+    setPhotoError(null);
+    if (!ACCEPTED_AVATAR_TYPES.has(file.type)) {
+      setPhotoError(t.profile.avatarInvalidFileType);
+      return;
+    }
+    if (file.size === 0 || file.size > MAX_PRE_CROP_BYTES) {
+      setPhotoError(t.profile.avatarFileTooLarge);
+      return;
+    }
 
+    setPendingCropSrc(URL.createObjectURL(file));
+  }
+
+  async function handleSelectPreset(presetId: string) {
+    if (applyingPresetId || isRemovingImage) return;
+    setPhotoError(null);
+    setApplyingPresetId(presetId);
+    try {
       const response = await fetch("/api/profile/avatar", {
-        method: "POST",
-        body: formData,
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ presetId }),
       });
       const data = (await response.json()) as {
         image?: string;
@@ -147,19 +154,52 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
         error instanceof Error
           ? error.message
           : t.profile.photoUploadFailedDefault;
-      setProfileError(message);
+      setPhotoError(message);
       toaster.create({
         title: t.profile.photoUploadFailedTitle,
         description: message,
         type: "error",
       });
     } finally {
-      setIsUploadingImage(false);
+      setApplyingPresetId(null);
     }
   }
 
+  async function handleUploadCroppedFile(file: File) {
+    setPhotoError(null);
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch("/api/profile/avatar", {
+      method: "POST",
+      body: formData,
+    });
+    const data = (await response.json()) as {
+      image?: string;
+      error?: string;
+    };
+
+    if (!response.ok || !data.image) {
+      const message = data.error || t.profile.photoUploadFailedDefault;
+      setPhotoError(message);
+      toaster.create({
+        title: t.profile.photoUploadFailedTitle,
+        description: message,
+        type: "error",
+      });
+      throw new Error(message);
+    }
+
+    setImageUrl(data.image);
+    toaster.create({
+      title: t.profile.photoUpdated,
+      type: "success",
+    });
+    router.refresh();
+  }
+
   async function handleRemoveImage() {
-    setProfileError(null);
+    setPhotoError(null);
     setIsRemovingImage(true);
     try {
       const response = await fetch("/api/profile/avatar", {
@@ -182,7 +222,7 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
         error instanceof Error
           ? error.message
           : t.profile.photoRemoveFailedDefault;
-      setProfileError(message);
+      setPhotoError(message);
       toaster.create({
         title: t.profile.photoRemoveFailedTitle,
         description: message,
@@ -218,104 +258,131 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
     router.refresh();
   }
 
-  async function sendPasswordResetOtp() {
-    const { error } = await authClient.emailOtp.requestPasswordReset({
-      email: user.email,
-    });
-    if (error) {
-      throw new Error(error.message || t.auth.sendCodeFailedDefault);
-    }
-  }
-
-  async function onRequestPasswordUpdate(values: PasswordValues) {
-    setPasswordError(null);
-    try {
-      await sendPasswordResetOtp();
-      setPendingPassword(values.password);
-      setIsOtpOpen(true);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : t.auth.sendCodeFailedDefault;
-      setPasswordError(message);
-      toaster.create({
-        title: t.auth.couldNotSendCodeTitle,
-        description: message,
-        type: "error",
-      });
-    }
-  }
-
-  async function handleVerifyPasswordOtp(otp: string) {
-    if (!pendingPassword) {
-      throw new Error(t.profile.missingPasswordError);
-    }
-
-    const { error } = await authClient.emailOtp.resetPassword({
-      email: user.email,
-      otp,
-      password: pendingPassword,
-    });
-
-    if (error) {
-      throw new Error(error.message || t.profile.invalidOtpError);
-    }
-
-    toaster.create({
-      title: t.auth.passwordUpdatedTitle,
-      description: t.auth.passwordUpdatedDescription,
-      type: "success",
-    });
-    setIsOtpOpen(false);
-    setPendingPassword(null);
-    resetPasswordForm();
-  }
-
   return (
     <Stack gap="8">
       <PageSection
         title={t.profile.photoTitle}
         description={t.profile.photoDescription}
       >
-        <HStack gap="5" wrap="wrap">
-          <Avatar.Root size="2xl">
-            {imageUrl && <Avatar.Image src={imageUrl} alt={currentName} />}
-            <Avatar.Fallback name={currentName} />
-          </Avatar.Root>
-          <HStack gap="2" wrap="wrap">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={handleFileChange}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="md"
-              loading={isUploadingImage}
-              disabled={isRemovingImage}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={16} />
-              {imageUrl ? t.profile.changePhoto : t.profile.uploadPhoto}
-            </Button>
-            {imageUrl && (
+        <Stack gap="5">
+          <HStack gap="5" wrap="wrap">
+            <Avatar.Root size="2xl">
+              {imageUrl && <Avatar.Image src={imageUrl} alt={currentName} />}
+              <Avatar.Fallback name={currentName} />
+            </Avatar.Root>
+            <HStack gap="2" wrap="wrap">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={handleFileChange}
+              />
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="md"
-                colorPalette="red"
-                loading={isRemovingImage}
-                disabled={isUploadingImage}
-                onClick={handleRemoveImage}
+                disabled={isRemovingImage || applyingPresetId !== null}
+                onClick={() => fileInputRef.current?.click()}
               >
-                <Trash2 size={16} />
-                {t.profile.removePhoto}
+                <Upload size={16} />
+                {imageUrl ? t.profile.changePhoto : t.profile.uploadPhoto}
               </Button>
-            )}
+              {imageUrl && (
+                <Tooltip content={t.profile.removePhoto} showArrow openDelay={150}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="md"
+                    colorPalette="red"
+                    aria-label={t.profile.removePhoto}
+                    loading={isRemovingImage}
+                    disabled={applyingPresetId !== null}
+                    onClick={() => void handleRemoveImage()}
+                  >
+                    <Trash2 size={16} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </HStack>
           </HStack>
-        </HStack>
+
+          <Stack gap="2.5">
+            <Text textStyle="sm" color="fg.muted">
+              {t.profile.defaultAvatarsHeading}
+            </Text>
+            <HStack gap="3" wrap="wrap">
+              {AVATAR_PRESETS.map((preset) => {
+                const isSelected = imageUrl === preset.url;
+                const isBusy = applyingPresetId === preset.id;
+                const label = t.profile[preset.labelKey];
+                return (
+                  <Tooltip key={preset.id} content={label}>
+                    <Box
+                      asChild
+                      pos="relative"
+                      rounded="full"
+                      cursor={
+                        applyingPresetId !== null || isRemovingImage
+                          ? "not-allowed"
+                          : "pointer"
+                      }
+                      outlineWidth={isSelected ? "2px" : "0"}
+                      outlineStyle="solid"
+                      outlineColor="colorPalette.solid"
+                      outlineOffset="2px"
+                      opacity={isBusy ? 0.65 : 1}
+                      transition="transform 0.15s ease"
+                      _hover={{
+                        transform:
+                          applyingPresetId !== null || isRemovingImage
+                            ? undefined
+                            : "scale(1.06)",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        aria-label={label}
+                        aria-pressed={isSelected}
+                        disabled={
+                          isSelected ||
+                          applyingPresetId !== null ||
+                          isRemovingImage
+                        }
+                        onClick={() => void handleSelectPreset(preset.id)}
+                      >
+                        <Avatar.Root size="xl">
+                          <Avatar.Image src={preset.url} alt={label} />
+                          <Avatar.Fallback name={label} />
+                        </Avatar.Root>
+                        {isBusy && (
+                          <Box
+                            pos="absolute"
+                            inset="0"
+                            display="flex"
+                            alignItems="center"
+                            justifyContent="center"
+                            bg="blackAlpha.400"
+                            rounded="full"
+                          >
+                            <Spinner size="xs" color="white" />
+                          </Box>
+                        )}
+                      </button>
+                    </Box>
+                  </Tooltip>
+                );
+              })}
+            </HStack>
+          </Stack>
+
+          {photoError && (
+            <Alert.Root status="error" size="md">
+              <Alert.Indicator />
+              <Alert.Title textStyle="sm">{photoError}</Alert.Title>
+            </Alert.Root>
+          )}
+        </Stack>
       </PageSection>
 
       <Separator />
@@ -372,68 +439,34 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
         title={t.profile.passwordTitle}
         description={t.profile.passwordDescription}
       >
-        <form
-          onSubmit={handlePasswordSubmit(onRequestPasswordUpdate)}
-          noValidate
-        >
-          <Stack gap="5">
-            <Field.Root invalid={!!passwordErrors.password}>
-              <Field.Label textStyle="md">
-                {t.profile.newPasswordLabel}
-              </Field.Label>
-              <PasswordInput
-                size="lg"
-                placeholder={t.profile.newPasswordPlaceholder}
-                autoComplete="new-password"
-                {...registerPassword("password")}
-              />
-              <Field.ErrorText textStyle="sm">
-                {passwordErrors.password?.message}
-              </Field.ErrorText>
-              <PasswordStrength password={watchedPassword ?? ""} />
-            </Field.Root>
-
-            <Field.Root invalid={!!passwordErrors.confirmPassword}>
-              <Field.Label textStyle="md">
-                {t.profile.confirmPasswordLabel}
-              </Field.Label>
-              <PasswordInput
-                size="lg"
-                placeholder={t.profile.confirmPasswordPlaceholder}
-                autoComplete="new-password"
-                {...registerPassword("confirmPassword")}
-              />
-              <Field.ErrorText textStyle="sm">
-                {passwordErrors.confirmPassword?.message}
-              </Field.ErrorText>
-            </Field.Root>
-
-            {passwordError && (
-              <Alert.Root status="error" size="md">
-                <Alert.Indicator />
-                <Alert.Title textStyle="sm">{passwordError}</Alert.Title>
-              </Alert.Root>
-            )}
-
-            <HStack justify="flex-start">
-              <Button type="submit" size="lg" loading={isRequestingOtp}>
-                {t.profile.updatePasswordButton}
-              </Button>
-            </HStack>
-          </Stack>
-        </form>
+        <HStack justify="flex-start">
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            onClick={() => setIsPasswordModalOpen(true)}
+          >
+            <KeyRound size={16} />
+            {t.profile.updatePasswordButton}
+          </Button>
+        </HStack>
       </PageSection>
 
-      <OtpVerificationDialog
-        open={isOtpOpen}
-        onOpenChange={(open) => {
-          setIsOtpOpen(open);
-          if (!open) setPendingPassword(null);
-        }}
-        email={user.email}
-        onVerify={handleVerifyPasswordOtp}
-        onResend={sendPasswordResetOtp}
-      />
+      {pendingCropSrc ? (
+        <AvatarAdjustDialog
+          imageSrc={pendingCropSrc}
+          onClose={() => setPendingCropSrc(null)}
+          onSaveCroppedFile={handleUploadCroppedFile}
+        />
+      ) : null}
+
+      {isPasswordModalOpen ? (
+        <UpdatePasswordDialog
+          open={isPasswordModalOpen}
+          onOpenChange={setIsPasswordModalOpen}
+          email={user.email}
+        />
+      ) : null}
     </Stack>
   );
 }

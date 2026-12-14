@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -60,6 +60,8 @@ const deleteCustomerSchema = z.object({
 });
 
 function revalidateCustomerPaths() {
+  updateTag("customers");
+  updateTag("dashboard-overview");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/customers");
   revalidatePath("/dashboard/bills");
@@ -143,12 +145,12 @@ export async function updateCustomer(input: {
   }
 
   const [market] = await db
-    .select({ id: markets.id })
+    .select({ id: markets.id, isSoftDeleted: markets.isSoftDeleted })
     .from(markets)
     .where(eq(markets.id, parsed.data.marketId))
     .limit(1);
 
-  if (!market) {
+  if (!market || market.isSoftDeleted) {
     return { success: false, message: "Selected market was not found." };
   }
 
@@ -163,7 +165,9 @@ export async function updateCustomer(input: {
         email: normalizeOptionalText(parsed.data.email),
         address: normalizeOptionalText(parsed.data.address),
       })
-      .where(eq(customers.id, parsed.data.id))
+      .where(
+        and(eq(customers.id, parsed.data.id), eq(customers.isSoftDeleted, false)),
+      )
       .returning({ id: customers.id });
 
     if (updated.length === 0) {

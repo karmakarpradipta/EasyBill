@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/components/language-provider";
 import { RouteErrorFallback } from "@/components/ui/route-error-fallback";
 
 export default function AppError({
@@ -9,12 +10,14 @@ export default function AppError({
   error: unknown;
   retry: () => void;
 }) {
+  const { t } = useLanguage();
+
   return (
     <RouteErrorFallback
       error={error}
       retry={retry}
-      title="Unable to load page"
-      description="Could not verify your session or reach the database. Please check your connection and try again."
+      title={t.common.appErrorTitle}
+      description={t.common.appErrorDesc}
       fullScreen
     />
   );

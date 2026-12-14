@@ -32,37 +32,45 @@ export async function GET(request: Request) {
   const mode = url.searchParams.get("mode");
   const cursor = url.searchParams.get("cursor");
 
-  if (mode === "list" || cursor) {
-    const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
-    const limit =
-      Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+  try {
+    if (mode === "list" || cursor) {
+      const rawLimit = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
+      const limit =
+        Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
 
-    const result = await queryUniversalTrash({
+      const result = await queryUniversalTrash({
+        q,
+        type,
+        fromDate,
+        toDate,
+        cursor,
+        limit,
+        lang,
+      });
+
+      return NextResponse.json(result, {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    const treeResult = await getUniversalTrashTree({
+      lang,
       q,
       type,
       fromDate,
       toDate,
-      cursor,
-      limit,
-      lang,
     });
 
-    return NextResponse.json(result, {
+    return NextResponse.json(treeResult, {
       status: 200,
       headers: { "Cache-Control": "no-store" },
     });
+  } catch (err) {
+    console.error("Failed to load trash:", err);
+    return NextResponse.json(
+      { error: "Failed to load trash items." },
+      { status: 500 },
+    );
   }
-
-  const treeResult = await getUniversalTrashTree({
-    lang,
-    q,
-    type,
-    fromDate,
-    toDate,
-  });
-
-  return NextResponse.json(treeResult, {
-    status: 200,
-    headers: { "Cache-Control": "no-store" },
-  });
 }

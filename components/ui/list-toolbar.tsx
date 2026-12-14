@@ -13,6 +13,7 @@ import {
 } from "@chakra-ui/react";
 import { Plus, Search, X } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
+import { Tooltip } from "@/components/ui/tooltip";
 
 const SEARCH_DEBOUNCE_MS = 400;
 
@@ -44,16 +45,22 @@ export function ListToolbar({
   const searchParams = useSearchParams();
   const { t } = useLanguage();
 
-  const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
   const [queryInput, setQueryInput] = useState(initialQuery);
   const [isComposing, setIsComposing] = useState(false);
   const [isPending, startTransition] = useTransition();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCommittedRef = useRef<string | null>(null);
 
-  if (prevInitialQuery !== initialQuery) {
-    setPrevInitialQuery(initialQuery);
-    setQueryInput(initialQuery);
-  }
+  useEffect(() => {
+    if (pendingCommittedRef.current === initialQuery) {
+      pendingCommittedRef.current = null;
+      return;
+    }
+    if (document.activeElement !== inputRef.current) {
+      setQueryInput(initialQuery);
+    }
+  }, [initialQuery]);
 
   function clearPendingTimer() {
     if (timerRef.current) {
@@ -67,6 +74,7 @@ export function ListToolbar({
   function commitQuery(rawValue: string) {
     const trimmed = rawValue.trim();
     if (trimmed === initialQuery) return;
+    pendingCommittedRef.current = trimmed;
 
     const params = new URLSearchParams(searchParams.toString());
     if (trimmed) {
@@ -97,6 +105,7 @@ export function ListToolbar({
 
   function handleClearAllFilters() {
     clearPendingTimer();
+    pendingCommittedRef.current = "";
     setQueryInput("");
 
     const params = new URLSearchParams(searchParams.toString());
@@ -128,22 +137,25 @@ export function ListToolbar({
             }
             endElement={
               queryInput ? (
-                <IconButton
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  aria-label={t.common.clearSearch}
-                  title={t.common.clearSearch}
-                  onClick={handleClear}
-                >
-                  <X size={14} />
-                </IconButton>
+                <Tooltip content={t.common.clearSearch}>
+                  <IconButton
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label={t.common.clearSearch}
+                    onClick={handleClear}
+                  >
+                    <X size={14} />
+                  </IconButton>
+                </Tooltip>
               ) : undefined
             }
           >
             <Input
+              ref={inputRef}
               size="lg"
               bg="bg.panel"
+              aria-label={searchPlaceholder}
               placeholder={searchPlaceholder}
               value={queryInput}
               onCompositionStart={() => setIsComposing(true)}

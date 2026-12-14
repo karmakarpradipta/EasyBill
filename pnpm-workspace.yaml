@@ -2,3 +2,5 @@ allowBuilds:
   esbuild: false
   sharp: false
   unrs-resolver: false
+patchedDependencies:
+  '@react-pdf/render@4.7.2': patches/@react-pdf__render@4.7.2.patch

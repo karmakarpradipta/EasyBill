@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/components/language-provider";
 import { RouteErrorFallback } from "@/components/ui/route-error-fallback";
 
 export default function DashboardError({
@@ -9,12 +10,14 @@ export default function DashboardError({
   error: unknown;
   retry: () => void;
 }) {
+  const { t } = useLanguage();
+
   return (
     <RouteErrorFallback
       error={error}
       retry={retry}
-      title="Unable to load dashboard"
-      description="Could not load this dashboard view due to a temporary server or database connection issue."
+      title={t.common.dashboardErrorTitle}
+      description={t.common.dashboardErrorDesc}
     />
   );
 }

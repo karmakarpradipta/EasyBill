@@ -52,6 +52,10 @@ export const ToggleTip = forwardRef<HTMLDivElement, ToggleTipProps>(
               py="2"
               textStyle="sm"
               rounded="md"
+              bg={{ _light: "white", _dark: "gray.900" }}
+              borderWidth="1px"
+              borderColor="border"
+              shadow="md"
               ref={ref}
               {...contentProps}
             >

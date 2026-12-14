@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -35,6 +35,18 @@ const deleteMarketSchema = z.object({
   id: z.string().uuid("Invalid market ID."),
 });
 
+function revalidateMarketPaths() {
+  updateTag("markets");
+  updateTag("dashboard-overview");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/markets");
+  revalidatePath("/dashboard/customers");
+  revalidatePath("/dashboard/bills");
+  revalidatePath("/dashboard/bills/new");
+  revalidatePath("/dashboard/bills/loadsheet");
+  revalidatePath("/dashboard/trash");
+}
+
 type ActionResult = { success: true } | { success: false; message: string };
 
 export async function createMarket(input: {
@@ -57,7 +69,7 @@ export async function createMarket(input: {
       name: parsed.data.name,
       nameBn: normalizeOptionalText(parsed.data.nameBn),
     });
-    revalidatePath("/dashboard/markets");
+    revalidateMarketPaths();
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -93,14 +105,16 @@ export async function updateMarket(input: {
         name: parsed.data.name,
         nameBn: normalizeOptionalText(parsed.data.nameBn),
       })
-      .where(eq(markets.id, parsed.data.id))
+      .where(
+        and(eq(markets.id, parsed.data.id), eq(markets.isSoftDeleted, false)),
+      )
       .returning({ id: markets.id });
 
     if (updated.length === 0) {
       return { success: false, message: "Market not found." };
     }
 
-    revalidatePath("/dashboard/markets");
+    revalidateMarketPaths();
     return { success: true };
   } catch (error) {
     if (getPgErrorCode(error) === "23505") {
@@ -175,10 +189,6 @@ export async function deleteMarket(id: string): Promise<ActionResult> {
     return { success: false, message: "Market not found." };
   }
 
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/markets");
-  revalidatePath("/dashboard/customers");
-  revalidatePath("/dashboard/bills");
-  revalidatePath("/dashboard/trash");
+  revalidateMarketPaths();
   return { success: true };
 }

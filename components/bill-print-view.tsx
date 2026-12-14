@@ -23,14 +23,13 @@ import {
 } from "@/server/bills";
 import { buildBillCashMemoModel } from "@/lib/bill-cash-memo";
 import type { BillDetail } from "@/lib/bill-form-data";
-import type { BusinessProfileData } from "@/lib/business-profile";
+import type { BusinessProfileData } from "@/lib/business-profile-shared";
 import { formatMessage } from "@/lib/i18n";
 import {
-  generateBillPdfBlob,
   getSafePdfFilename,
   openPdfBlobInTab,
   triggerPdfDownload,
-} from "@/lib/pdf/client-pdf";
+} from "@/lib/pdf/browser-actions";
 import { CashMemoSheet } from "@/components/cash-memo-sheet";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -62,6 +61,7 @@ export function BillPrintView({
     const popup = window.open("", "_blank");
     setPdfAction("open");
     try {
+      const { generateBillPdfBlob } = await import("@/lib/pdf/client-pdf");
       const blob = await generateBillPdfBlob(bill, businessProfile);
       openPdfBlobInTab(blob, popup, getSafePdfFilename(bill.billNumber));
     } catch (error) {
@@ -81,6 +81,7 @@ export function BillPrintView({
     if (pdfAction) return;
     setPdfAction("download");
     try {
+      const { generateBillPdfBlob } = await import("@/lib/pdf/client-pdf");
       const blob = await generateBillPdfBlob(bill, businessProfile);
       triggerPdfDownload(blob, getSafePdfFilename(bill.billNumber));
     } catch (error) {

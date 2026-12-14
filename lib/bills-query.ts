@@ -1,3 +1,4 @@
+import { cacheLife, cacheTag } from "next/cache";
 import {
   and,
   asc,
@@ -13,9 +14,19 @@ import {
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { bills, markets } from "@/db/schema";
-import { formatDate, getLocalizedName, type Language } from "@/lib/i18n";
-import { ISO_DATE_REGEX, UUID_REGEX } from "@/lib/loadsheet-data";
-import { buildTokenSearchClause } from "@/lib/pagination";
+import {
+  formatDate,
+  formatTimestamp,
+  getLocalizedName,
+  type Language,
+} from "@/lib/i18n";
+import {
+  buildTokenSearchClause,
+  isValidCalendarDate,
+  isValidPgTimestamp,
+  ISO_DATE_REGEX,
+  UUID_REGEX,
+} from "@/lib/pagination";
 
 export const BILLS_INFINITE_PAGE_SIZE = 20;
 
@@ -47,14 +58,26 @@ export interface ParsedBillsFilterParams {
 const cursorPayloadSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("active"),
-    billDate: z.string().regex(ISO_DATE_REGEX),
-    createdAt: z.string().min(1),
+    billDate: z
+      .string()
+      .regex(ISO_DATE_REGEX)
+      .refine((v) => isValidCalendarDate(v), "Invalid date"),
+    createdAt: z
+      .string()
+      .min(1)
+      .refine((v) => isValidPgTimestamp(v), "Invalid timestamp"),
     id: z.string().uuid(),
   }),
   z.object({
     mode: z.literal("trash"),
-    sortTs: z.string().min(1),
-    createdAt: z.string().min(1),
+    sortTs: z
+      .string()
+      .min(1)
+      .refine((v) => isValidPgTimestamp(v), "Invalid timestamp"),
+    createdAt: z
+      .string()
+      .min(1)
+      .refine((v) => isValidPgTimestamp(v), "Invalid timestamp"),
     id: z.string().uuid(),
   }),
 ]);
@@ -98,8 +121,10 @@ export function parseBillsFilterParams(
   const rawTo = readSingleParam(rawParams.to).trim();
   const rawMarket = readSingleParam(rawParams.market).trim();
 
-  let fromDate = ISO_DATE_REGEX.test(rawFrom) ? rawFrom : "";
-  let toDate = ISO_DATE_REGEX.test(rawTo) ? rawTo : "";
+  let fromDate =
+    ISO_DATE_REGEX.test(rawFrom) && isValidCalendarDate(rawFrom) ? rawFrom : "";
+  let toDate =
+    ISO_DATE_REGEX.test(rawTo) && isValidCalendarDate(rawTo) ? rawTo : "";
 
   if (fromDate && toDate && fromDate > toDate) {
     [fromDate, toDate] = [toDate, fromDate];
@@ -247,7 +272,7 @@ export async function queryBillsPage(input: {
       totalAmount: row.totalAmount,
       isSoftDeleted: row.isSoftDeleted,
       deletedAtLabel: row.deletedAt
-        ? formatDate(row.deletedAt, input.lang)
+        ? formatTimestamp(row.deletedAt, input.lang)
         : null,
     })),
     nextCursor,
@@ -256,6 +281,10 @@ export async function queryBillsPage(input: {
 }
 
 export async function getBillFilterMarkets(): Promise<BillFilterMarket[]> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("markets");
+
   const rows = await db
     .select({
       id: markets.id,

@@ -1,5 +1,8 @@
 import type { BillDetail, BillDetailItem } from "@/lib/bill-form-data";
-import type { BusinessProfileData } from "@/lib/business-profile";
+import {
+  resolveBusinessProfileText,
+  type BusinessProfileData,
+} from "@/lib/business-profile-shared";
 import {
   formatDate,
   formatMessage,
@@ -53,7 +56,6 @@ export interface CashMemoPageModel {
   totalPages: number;
   isLastPage: boolean;
   pageLabel: string | null;
-  continuedLabel: string | null;
   rows: CashMemoLineRow[];
 }
 
@@ -95,10 +97,39 @@ export function formatLineDiscountLabel(item: BillDetailItem): string {
   return formatInr(item.discountAmount);
 }
 
-function estimateWrappedLines(text: string | null | undefined, charsPerLine: number): number {
+function getSegmentWidthPt(
+  segment: string,
+  fontSize: number,
+  isBold: boolean,
+): number {
+  const baseUnitPt = (isBold ? 0.554 : 0.527) * fontSize;
+  let units = 0;
+  for (const ch of segment) {
+    if (ch >= "\u0980" && ch <= "\u09FF") {
+      units += 0.85;
+    } else if ("iIl1|.,:'\"! /\\-()".includes(ch)) {
+      units += 0.58;
+    } else if ("MW@#%&".includes(ch)) {
+      units += 1.45;
+    } else if (ch >= "A" && ch <= "Z") {
+      units += 1.2;
+    } else {
+      units += 1.0;
+    }
+  }
+  return units * baseUnitPt;
+}
+
+function estimateWrappedLines(
+  text: string | null | undefined,
+  boxWidthPt: number,
+  fontSize: number,
+  isBold = false,
+): number {
   const trimmed = (text ?? "").trim();
   if (!trimmed) return 0;
 
+  const spaceWidthPt = getSegmentWidthPt(" ", fontSize, isBold);
   let lines = 0;
   for (const paragraph of trimmed.split(/\r?\n/)) {
     const words = paragraph.trim().split(/\s+/).filter(Boolean);
@@ -106,18 +137,19 @@ function estimateWrappedLines(text: string | null | undefined, charsPerLine: num
       lines += 1;
       continue;
     }
-    let currentLen = 0;
+    let currentWidth = 0;
     lines += 1;
     for (const rawWord of words) {
       const segments = hyphenatePdfWord(rawWord);
       for (const seg of segments) {
-        if (currentLen === 0) {
-          currentLen = seg.length;
-        } else if (currentLen + 1 + seg.length <= charsPerLine) {
-          currentLen += 1 + seg.length;
+        const segWidth = getSegmentWidthPt(seg, fontSize, isBold);
+        if (currentWidth === 0) {
+          currentWidth = segWidth;
+        } else if (currentWidth + spaceWidthPt + segWidth <= boxWidthPt) {
+          currentWidth += spaceWidthPt + segWidth;
         } else {
           lines += 1;
-          currentLen = seg.length;
+          currentWidth = segWidth;
         }
       }
     }
@@ -126,15 +158,17 @@ function estimateWrappedLines(text: string | null | undefined, charsPerLine: num
 }
 
 function estimateRowHeightPt(row: CashMemoLineRow): number {
-  const itemLines = estimateWrappedLines(row.productName, 19);
-  const qtyLines = estimateWrappedLines(row.qtyWithUnit, 10);
+  // Usable widths inside A5 (383.53pt content width) after 8pt cell horizontal padding:
+  // colItem (35%) = 126.2pt; colQty (17%) = 57.2pt
+  const itemLines = estimateWrappedLines(row.productName, 126, 8.3, true);
+  const qtyLines = estimateWrappedLines(row.qtyWithUnit, 57, 8.3, false);
   const maxLines = Math.max(1, itemLines, qtyLines);
-  return 9 + maxLines * 10.8;
+  return 9 + maxLines * 11.4;
 }
 
 /**
- * Splits line items deterministically into fixed-frame A5 pages so every page keeps
- * the full header and footer structure, while totals/amount-in-words appear only on the last page.
+ * Splits line items into A5-proportioned pages for the React preview (`CashMemoSheet`)
+ * using real TTF glyph widths so screen pagination stays aligned with React-PDF's `Page.layout`.
  */
 function paginateCashMemoRows(params: {
   rows: CashMemoLineRow[];
@@ -154,41 +188,48 @@ function paginateCashMemoRows(params: {
 }): CashMemoPageModel[] {
   const { rows, copy } = params;
 
-  const usableHeight = 547; // A5 height (595.28pt) - 36pt page margins - 12pt safety buffer
-  const topStripH = 23;
+  const usableHeight = 555; // A5 height (595.28pt) - 36pt page margins - 4pt tolerance
+  const topStripH = 25;
   const brandHeaderH = params.hasBrandHeader
-    ? 15 +
-      (params.companyName ? 17 : 0) +
-      estimateWrappedLines(params.companyAddress, 55) * 10.5 +
-      (params.companyPhone ? 10.5 : 0)
+    ? 14 +
+      (params.companyName ? 18 : 0) +
+      estimateWrappedLines(params.companyAddress, 360, 8.2) * 11 +
+      (params.companyPhone ? 11 : 0)
     : 0;
-  const deletedBannerH = params.isDeleted ? 30 : 0;
+  const deletedBannerH = params.isDeleted ? 32 : 0;
+  // billToCol (54% = 207pt - 16pt = 191pt); Bill To label (~50pt) sits inline beside customerName
   const detailsLeftH =
     12 +
-    10 +
-    estimateWrappedLines(params.customerName, 24) * 13 +
-    (params.customerPhone ? 10.5 : 0) +
-    estimateWrappedLines(params.customerAddress, 28) * 10.5;
-  const detailsH = Math.max(50, detailsLeftH);
-  const tableHeaderH = 20;
+    estimateWrappedLines(params.customerName, 140, 9.5, true) * 13 +
+    (params.customerPhone ? 11 : 0) +
+    estimateWrappedLines(params.customerAddress, 191, 8.2) * 11;
+  const detailsH = Math.max(54, detailsLeftH);
+  const tableHeaderH = 21;
 
   const headerChromeH =
     topStripH + brandHeaderH + deletedBannerH + detailsH + tableHeaderH;
 
+  // footerLeft (56% = 214pt - 16pt = 198pt)
   const notesBlockH = params.notes
-    ? 10 + estimateWrappedLines(params.notes, 30) * 10.2
+    ? 11 + estimateWrappedLines(params.notes, 198, 8) * 10.8
     : 0;
-  const footerH = Math.max(56, 14 + notesBlockH + 22);
+  const footerH = Math.max(56, 12 + notesBlockH + 22);
 
-  const summaryH = (params.hasDiscount ? 58 : 40) +
+  const summaryH =
+    (params.hasDiscount ? 62 : 43) +
     9 +
     estimateWrappedLines(
       `${params.amountInWordsLabel} ${params.amountInWords}`,
-      54,
-    ) * 10.5;
+      366,
+      8.2,
+      true,
+    ) *
+      11.2;
 
-  const budgetWithoutSummary = Math.max(80, usableHeight - headerChromeH - footerH);
-  const budgetWithSummary = Math.max(50, budgetWithoutSummary - summaryH);
+  const budgetPerPage = Math.max(
+    60,
+    usableHeight - headerChromeH - summaryH - footerH,
+  );
 
   if (rows.length === 0) {
     return [
@@ -197,7 +238,6 @@ function paginateCashMemoRows(params: {
         totalPages: 1,
         isLastPage: true,
         pageLabel: null,
-        continuedLabel: null,
         rows: [],
       },
     ];
@@ -208,26 +248,14 @@ function paginateCashMemoRows(params: {
   let cursor = 0;
 
   while (cursor < rows.length) {
-    const remainingHeight = heights
-      .slice(cursor)
-      .reduce((sum, h) => sum + h, 0);
-
-    if (remainingHeight <= budgetWithSummary) {
-      rawChunks.push(rows.slice(cursor));
-      cursor = rows.length;
-      break;
-    }
-
     let used = 0;
     let end = cursor;
-    while (end < rows.length && (end === cursor || used + heights[end] <= budgetWithoutSummary)) {
+    while (
+      end < rows.length &&
+      (end === cursor || used + heights[end] <= budgetPerPage)
+    ) {
       used += heights[end];
       end += 1;
-    }
-
-    // Ensure the final page always keeps at least one item row above Subtotal/Grand Total.
-    if (end === rows.length && end - cursor > 1) {
-      end -= 1;
     }
 
     rawChunks.push(rows.slice(cursor, end));
@@ -237,22 +265,15 @@ function paginateCashMemoRows(params: {
   const totalPages = rawChunks.length;
   return rawChunks.map((pageRows, idx) => {
     const pageNumber = idx + 1;
-    const isLastPage = pageNumber === totalPages;
     return {
       pageNumber,
       totalPages,
-      isLastPage,
+      isLastPage: pageNumber === totalPages,
       pageLabel:
         totalPages > 1
           ? formatMessage(copy.bills.pageOfLabel, {
               current: pageNumber,
               total: totalPages,
-            })
-          : null,
-      continuedLabel:
-        !isLastPage
-          ? formatMessage(copy.bills.continuedOnPageLabel, {
-              next: pageNumber + 1,
             })
           : null,
       rows: pageRows,
@@ -270,8 +291,17 @@ export function buildBillCashMemoModel(
 ): BillCashMemoModel {
   const lang = businessProfile.billLanguage;
   const copy = getMessages(lang);
-  const companyName = businessProfile.businessName?.trim() || "";
-  const companyAddress = businessProfile.address?.trim() || null;
+  const companyName =
+    resolveBusinessProfileText(
+      businessProfile.businessName,
+      businessProfile.businessNameBn,
+      lang,
+    ) ?? "";
+  const companyAddress = resolveBusinessProfileText(
+    businessProfile.address,
+    businessProfile.addressBn,
+    lang,
+  );
   const companyPhone = businessProfile.phone?.trim() || null;
   const hasBrandHeader = Boolean(companyName || companyAddress || companyPhone);
   const customerName = getLocalizedName(bill.customerName, bill.customerNameBn, lang);

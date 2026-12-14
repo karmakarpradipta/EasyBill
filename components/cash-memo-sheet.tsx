@@ -3,8 +3,12 @@
 import { Box, Flex, Text } from "@chakra-ui/react";
 import type { BillCashMemoModel, CashMemoPageModel } from "@/lib/bill-cash-memo";
 
-const BORDER_OUTER = "1px solid #1F2937";
-const BORDER_INNER = "0.75pt solid #D1D5DB";
+const OUTER_BORDER_COLOR = { _light: "#000000", _dark: "gray.600" };
+const INNER_BORDER_COLOR = { _light: "#000000", _dark: "gray.700" };
+const ROW_BORDER_COLOR = { _light: "#000000", _dark: "gray.800" };
+const SHEET_BG = { _light: "white", _dark: "gray.900" };
+const SHEET_TEXT = { _light: "#000000", _dark: "gray.100" };
+const DELETED_BANNER_BG = { _light: "#F3F4F6", _dark: "gray.800" };
 
 const COL_WIDTHS = {
   sl: "6%",
@@ -17,6 +21,7 @@ const COL_WIDTHS = {
 
 /**
  * Renders one A5-proportioned Cash Memo page card matching `BillPdfCopyPage` 1:1.
+ * Adapts to dark mode on screen while `@react-pdf/renderer` PDFs remain black-on-white.
  */
 function CashMemoSheetPage({
   model,
@@ -28,11 +33,12 @@ function CashMemoSheetPage({
   copyLabel: string;
 }) {
   const { copy } = model;
+  const isBengali = /[\u0980-\u09FF]/.test(copy.bills.invoiceHeading);
 
   return (
     <Box
-      bg="white"
-      color="#111827"
+      bg={SHEET_BG}
+      color={SHEET_TEXT}
       w="full"
       minH={{ base: "auto", md: "210mm" }}
       p="18pt"
@@ -41,46 +47,51 @@ function CashMemoSheetPage({
       borderColor="border.muted"
       display="flex"
       flexDirection="column"
-      fontSize="8pt"
+      fontSize="8.5pt"
       lineHeight="1.25"
     >
       <Flex
         direction="column"
         flex="1"
-        border={BORDER_OUTER}
+        borderWidth="1px"
+        borderStyle="solid"
+        borderColor={OUTER_BORDER_COLOR}
         minH="full"
       >
         <Flex
           align="center"
           py="5pt"
           px="8pt"
-          borderBottom={BORDER_INNER}
+          borderBottomWidth="0.75pt"
+          borderBottomStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
         >
           <Text
             flex="1"
-            fontSize="6.8pt"
-            color="#4B5563"
+            fontSize="7.8pt"
+            fontWeight="700"
+            color={SHEET_TEXT}
             textAlign="left"
           >
             {page.pageLabel ?? ""}
           </Text>
           <Text
             flex="1"
-            fontSize="9.5pt"
+            fontSize="10.5pt"
             fontWeight="700"
-            letterSpacing="1pt"
+            letterSpacing={isBengali ? "0" : "1pt"}
             textAlign="center"
-            color="#111827"
+            color={SHEET_TEXT}
           >
             {copy.bills.invoiceHeading}
           </Text>
           <Text
             flex="1"
-            fontSize="7pt"
+            fontSize="8pt"
             fontWeight="700"
-            letterSpacing="0.4pt"
+            letterSpacing={isBengali ? "0" : "0.4pt"}
             textAlign="right"
-            color="#374151"
+            color={SHEET_TEXT}
           >
             {copyLabel}
           </Text>
@@ -92,23 +103,25 @@ function CashMemoSheetPage({
             align="center"
             py="7pt"
             px="10pt"
-            borderBottom={BORDER_INNER}
+            borderBottomWidth="0.75pt"
+            borderBottomStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             gap="1.5pt"
           >
             {model.companyName && (
               <Text
-                fontSize="12.5pt"
+                fontSize="13pt"
                 fontWeight="700"
                 textAlign="center"
-                color="#111827"
+                color={SHEET_TEXT}
               >
                 {model.companyName}
               </Text>
             )}
             {model.companyAddress && (
               <Text
-                fontSize="7.5pt"
-                color="#374151"
+                fontSize="8.2pt"
+                color={SHEET_TEXT}
                 textAlign="center"
                 lineHeight="1.3"
                 whiteSpace="pre-line"
@@ -118,8 +131,8 @@ function CashMemoSheetPage({
             )}
             {model.companyPhone && (
               <Text
-                fontSize="7.5pt"
-                color="#374151"
+                fontSize="8.2pt"
+                color={SHEET_TEXT}
                 textAlign="center"
                 lineHeight="1.3"
               >
@@ -133,48 +146,64 @@ function CashMemoSheetPage({
           <Box
             py="4pt"
             px="8pt"
-            bg="#FEF2F2"
-            borderBottom="0.75pt solid #FECACA"
+            bg={DELETED_BANNER_BG}
+            borderBottomWidth="0.75pt"
+            borderBottomStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
           >
-            <Text fontSize="7.5pt" fontWeight="700" color="#991B1B">
+            <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.deletedBannerTitle}
             </Text>
-            <Text fontSize="6.8pt" color="#B91C1C" mt="1pt">
+            <Text fontSize="7.8pt" color={SHEET_TEXT} mt="1pt">
               {copy.bills.deletedBannerDesc}
             </Text>
           </Box>
         )}
 
-        <Flex borderBottom={BORDER_INNER}>
+        <Flex
+          borderBottomWidth="0.75pt"
+          borderBottomStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
+        >
           <Flex
             direction="column"
             w="54%"
             py="6pt"
             px="8pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             gap="1.5pt"
           >
-            <Text
-              fontSize="6.8pt"
-              fontWeight="700"
-              textTransform="uppercase"
-              letterSpacing="0.5pt"
-              color="#6B7280"
-            >
-              {copy.bills.billToLabel}
-            </Text>
-            <Text fontSize="9pt" fontWeight="700" color="#111827" mt="1pt">
-              {model.customerName}
-            </Text>
+            <Flex align="baseline" gap="4pt" minW="0">
+              <Text
+                fontSize="8.2pt"
+                fontWeight="700"
+                flexShrink={0}
+                letterSpacing={isBengali ? "0" : "0.2pt"}
+                color={SHEET_TEXT}
+              >
+                {copy.bills.billToLabel}
+              </Text>
+              <Text
+                fontSize="9.5pt"
+                fontWeight="700"
+                color={SHEET_TEXT}
+                flex="1"
+                minW="0"
+              >
+                {model.customerName}
+              </Text>
+            </Flex>
             {model.customerPhone && (
-              <Text fontSize="7.3pt" color="#374151" lineHeight="1.3">
+              <Text fontSize="8.2pt" color={SHEET_TEXT} lineHeight="1.3">
                 {`${copy.bills.phoneLabel} ${model.customerPhone}`}
               </Text>
             )}
             {model.customerAddress && (
               <Text
-                fontSize="7.3pt"
-                color="#374151"
+                fontSize="8.2pt"
+                color={SHEET_TEXT}
                 lineHeight="1.3"
                 whiteSpace="pre-line"
               >
@@ -185,47 +214,53 @@ function CashMemoSheetPage({
 
           <Flex direction="column" w="46%" py="6pt" px="8pt" gap="2.5pt">
             <Flex justify="space-between" align="flex-start" gap="6pt">
-              <Text fontSize="7.3pt" color="#4B5563">
+              <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
                 {copy.bills.invoiceNoLabel}
               </Text>
               <Text
-                fontSize="7.8pt"
+                fontSize="8.5pt"
                 fontWeight="700"
-                color="#111827"
+                color={SHEET_TEXT}
                 textAlign="right"
               >
                 {model.billNumber}
               </Text>
             </Flex>
             <Flex justify="space-between" align="flex-start" gap="6pt">
-              <Text fontSize="7.3pt" color="#4B5563">
+              <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
                 {copy.bills.dateLabel}
               </Text>
-              <Text fontSize="7.3pt" color="#111827" textAlign="right">
+              <Text fontSize="8.2pt" color={SHEET_TEXT} textAlign="right">
                 {model.formattedBillDate}
               </Text>
             </Flex>
             <Flex justify="space-between" align="flex-start" gap="6pt">
-              <Text fontSize="7.3pt" color="#4B5563">
+              <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
                 {copy.bills.marketLabel}
               </Text>
-              <Text fontSize="7.3pt" color="#111827" textAlign="right">
+              <Text fontSize="8.2pt" color={SHEET_TEXT} textAlign="right">
                 {model.marketName}
               </Text>
             </Flex>
           </Flex>
         </Flex>
 
-        <Flex borderBottom={BORDER_INNER}>
+        <Flex
+          borderBottomWidth="0.75pt"
+          borderBottomStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
+        >
           <Flex
             w={COL_WIDTHS.sl}
             py="4.5pt"
             px="4pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             align="center"
             justify="center"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintSl}
             </Text>
           </Flex>
@@ -233,10 +268,12 @@ function CashMemoSheetPage({
             w={COL_WIDTHS.item}
             py="4.5pt"
             px="4pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             align="center"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintItemDesc}
             </Text>
           </Flex>
@@ -244,10 +281,12 @@ function CashMemoSheetPage({
             w={COL_WIDTHS.qty}
             py="4.5pt"
             px="4pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             align="center"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintQty}
             </Text>
           </Flex>
@@ -255,11 +294,13 @@ function CashMemoSheetPage({
             w={COL_WIDTHS.rate}
             py="4.5pt"
             px="4pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             align="center"
             justify="flex-end"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintRateInr}
             </Text>
           </Flex>
@@ -267,11 +308,13 @@ function CashMemoSheetPage({
             w={COL_WIDTHS.disc}
             py="4.5pt"
             px="4pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             align="center"
             justify="flex-end"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintDiscShort}
             </Text>
           </Flex>
@@ -282,7 +325,7 @@ function CashMemoSheetPage({
             align="center"
             justify="flex-end"
           >
-            <Text fontSize="7.2pt" fontWeight="700" color="#111827">
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
               {copy.bills.colPrintAmountInr}
             </Text>
           </Flex>
@@ -294,11 +337,13 @@ function CashMemoSheetPage({
               w={COL_WIDTHS.sl}
               py="4.5pt"
               px="4pt"
-              borderRight={BORDER_INNER}
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               align="center"
               justify="center"
             >
-              <Text fontSize="7.3pt" color="#374151">
+              <Text fontSize="8.2pt" color={SHEET_TEXT}>
                 {row.position}
               </Text>
             </Flex>
@@ -307,13 +352,15 @@ function CashMemoSheetPage({
               minW="0"
               py="4.5pt"
               px="4pt"
-              borderRight={BORDER_INNER}
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               align="center"
             >
               <Text
-                fontSize="7.5pt"
+                fontSize="8.3pt"
                 fontWeight="700"
-                color="#111827"
+                color={SHEET_TEXT}
                 overflowWrap="anywhere"
               >
                 {row.productName}
@@ -323,10 +370,12 @@ function CashMemoSheetPage({
               w={COL_WIDTHS.qty}
               py="4.5pt"
               px="4pt"
-              borderRight={BORDER_INNER}
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               align="center"
             >
-              <Text fontSize="7.5pt" color="#111827">
+              <Text fontSize="8.3pt" color={SHEET_TEXT}>
                 {row.qtyWithUnit}
               </Text>
             </Flex>
@@ -334,11 +383,13 @@ function CashMemoSheetPage({
               w={COL_WIDTHS.rate}
               py="4.5pt"
               px="4pt"
-              borderRight={BORDER_INNER}
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               align="center"
               justify="flex-end"
             >
-              <Text fontSize="7.5pt" color="#111827">
+              <Text fontSize="8.3pt" color={SHEET_TEXT}>
                 {row.rateFormatted}
               </Text>
             </Flex>
@@ -346,11 +397,13 @@ function CashMemoSheetPage({
               w={COL_WIDTHS.disc}
               py="4.5pt"
               px="4pt"
-              borderRight={BORDER_INNER}
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
               align="center"
               justify="flex-end"
             >
-              <Text fontSize="7.3pt" color="#374151">
+              <Text fontSize="8.2pt" color={SHEET_TEXT}>
                 {row.discountFormatted}
               </Text>
             </Flex>
@@ -361,7 +414,7 @@ function CashMemoSheetPage({
               align="center"
               justify="flex-end"
             >
-              <Text fontSize="7.5pt" fontWeight="700" color="#111827">
+              <Text fontSize="8.3pt" fontWeight="700" color={SHEET_TEXT}>
                 {row.amountFormatted}
               </Text>
             </Flex>
@@ -369,125 +422,169 @@ function CashMemoSheetPage({
         ))}
 
         <Flex flex="1" minH="16pt">
-          <Box w={COL_WIDTHS.sl} borderRight={BORDER_INNER} />
-          <Box w={COL_WIDTHS.item} borderRight={BORDER_INNER} />
-          <Box w={COL_WIDTHS.qty} borderRight={BORDER_INNER} />
-          <Box w={COL_WIDTHS.rate} borderRight={BORDER_INNER} />
-          <Box w={COL_WIDTHS.disc} borderRight={BORDER_INNER} />
+          <Box
+            w={COL_WIDTHS.sl}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          />
+          <Box
+            w={COL_WIDTHS.item}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          />
+          <Box
+            w={COL_WIDTHS.qty}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          />
+          <Box
+            w={COL_WIDTHS.rate}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          />
+          <Box
+            w={COL_WIDTHS.disc}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          />
           <Box w={COL_WIDTHS.amount} />
         </Flex>
 
-        {page.isLastPage && (
-          <>
-            <Box borderTop={BORDER_INNER}>
-              <Flex borderBottom="0.5pt solid #E5E7EB">
-                <Flex
-                  w="84%"
-                  py="4pt"
-                  px="6pt"
-                  borderRight={BORDER_INNER}
-                  align="center"
-                  justify="flex-end"
-                >
-                  <Text fontSize="7.5pt" color="#374151">
-                    {copy.bills.subtotalLabel}
-                  </Text>
-                </Flex>
-                <Flex
-                  w="16%"
-                  py="4pt"
-                  px="4pt"
-                  align="center"
-                  justify="flex-end"
-                >
-                  <Text fontSize="7.5pt" fontWeight="700" color="#111827">
-                    {model.subtotalFormatted}
-                  </Text>
-                </Flex>
-              </Flex>
-
-              {model.hasDiscount && (
-                <Flex borderBottom="0.5pt solid #E5E7EB">
-                  <Flex
-                    w="84%"
-                    py="4pt"
-                    px="6pt"
-                    borderRight={BORDER_INNER}
-                    align="center"
-                    justify="flex-end"
-                  >
-                    <Text fontSize="7.5pt" color="#374151">
-                      {copy.bills.itemDiscountsLabel}
-                    </Text>
-                  </Flex>
-                  <Flex
-                    w="16%"
-                    py="4pt"
-                    px="4pt"
-                    align="center"
-                    justify="flex-end"
-                  >
-                    <Text fontSize="7.5pt" fontWeight="700" color="#111827">
-                      {model.totalDiscountFormatted}
-                    </Text>
-                  </Flex>
-                </Flex>
-              )}
-
-              <Flex borderBottom={BORDER_INNER}>
-                <Flex
-                  w="84%"
-                  py="4pt"
-                  px="6pt"
-                  borderRight={BORDER_INNER}
-                  align="center"
-                  justify="flex-end"
-                >
-                  <Text fontSize="8.5pt" fontWeight="700" color="#111827">
-                    {copy.bills.pdfGrandTotalLabel}
-                  </Text>
-                </Flex>
-                <Flex
-                  w="16%"
-                  py="4pt"
-                  px="4pt"
-                  align="center"
-                  justify="flex-end"
-                >
-                  <Text fontSize="8.5pt" fontWeight="700" color="#111827">
-                    {model.totalAmountFormatted}
-                  </Text>
-                </Flex>
-              </Flex>
-            </Box>
-
+        <Box
+          borderTopWidth="0.75pt"
+          borderTopStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
+        >
+          <Flex
+            borderBottomWidth="0.5pt"
+            borderBottomStyle="solid"
+            borderColor={ROW_BORDER_COLOR}
+          >
             <Flex
-              py="4.5pt"
-              px="8pt"
-              borderBottom={BORDER_INNER}
-              wrap="wrap"
-              gap="4pt"
+              w="84%"
+              py="4pt"
+              px="6pt"
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
+              align="center"
+              justify="flex-end"
             >
-              <Text fontSize="7.2pt" color="#4B5563">
-                {copy.bills.amountInWordsLabel}
-              </Text>
-              <Text fontSize="7.4pt" fontWeight="700" color="#111827">
-                {model.amountInWords}
+              <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
+                {copy.bills.subtotalLabel}
               </Text>
             </Flex>
-          </>
-        )}
+            <Flex
+              w="16%"
+              py="4pt"
+              px="4pt"
+              align="center"
+              justify="flex-end"
+            >
+              <Text fontSize="8.3pt" fontWeight="700" color={SHEET_TEXT}>
+                {page.isLastPage ? model.subtotalFormatted : "\u00A0"}
+              </Text>
+            </Flex>
+          </Flex>
+
+          {model.hasDiscount && (
+            <Flex
+              borderBottomWidth="0.5pt"
+              borderBottomStyle="solid"
+              borderColor={ROW_BORDER_COLOR}
+            >
+              <Flex
+                w="84%"
+                py="4pt"
+                px="6pt"
+                borderRightWidth="0.75pt"
+                borderRightStyle="solid"
+                borderColor={INNER_BORDER_COLOR}
+                align="center"
+                justify="flex-end"
+              >
+                <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
+                  {copy.bills.itemDiscountsLabel}
+                </Text>
+              </Flex>
+              <Flex
+                w="16%"
+                py="4pt"
+                px="4pt"
+                align="center"
+                justify="flex-end"
+              >
+                <Text fontSize="8.3pt" fontWeight="700" color={SHEET_TEXT}>
+                  {page.isLastPage ? model.totalDiscountFormatted : "\u00A0"}
+                </Text>
+              </Flex>
+            </Flex>
+          )}
+
+          <Flex
+            borderBottomWidth="0.75pt"
+            borderBottomStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
+          >
+            <Flex
+              w="84%"
+              py="4pt"
+              px="6pt"
+              borderRightWidth="0.75pt"
+              borderRightStyle="solid"
+              borderColor={INNER_BORDER_COLOR}
+              align="center"
+              justify="flex-end"
+            >
+              <Text fontSize="9.5pt" fontWeight="700" color={SHEET_TEXT}>
+                {copy.bills.pdfGrandTotalLabel}
+              </Text>
+            </Flex>
+            <Flex
+              w="16%"
+              py="4pt"
+              px="4pt"
+              align="center"
+              justify="flex-end"
+            >
+              <Text fontSize="9.5pt" fontWeight="700" color={SHEET_TEXT}>
+                {page.isLastPage ? model.totalAmountFormatted : "\u00A0"}
+              </Text>
+            </Flex>
+          </Flex>
+        </Box>
 
         <Flex
-          minH="54pt"
-          borderTop={page.isLastPage ? undefined : BORDER_INNER}
+          py="4.5pt"
+          px="8pt"
+          borderBottomWidth="0.75pt"
+          borderBottomStyle="solid"
+          borderColor={INNER_BORDER_COLOR}
+          wrap="wrap"
+          gap="4pt"
         >
+          <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
+            {copy.bills.amountInWordsLabel}
+          </Text>
+          <Text fontSize="8.2pt" fontWeight="700" color={SHEET_TEXT}>
+            {page.isLastPage ? model.amountInWords : "\u00A0"}
+          </Text>
+        </Flex>
+
+        <Flex minH="54pt">
           <Flex
             direction="column"
             w="56%"
             py="6pt"
             px="8pt"
-            borderRight={BORDER_INNER}
+            borderRightWidth="0.75pt"
+            borderRightStyle="solid"
+            borderColor={INNER_BORDER_COLOR}
             justify="space-between"
             gap="6pt"
           >
@@ -495,17 +592,17 @@ function CashMemoSheetPage({
               {model.notes && (
                 <>
                   <Text
-                    fontSize="6.8pt"
+                    fontSize="8pt"
                     fontWeight="700"
                     textTransform="uppercase"
-                    letterSpacing="0.5pt"
-                    color="#6B7280"
+                    letterSpacing={isBengali ? "0" : "0.5pt"}
+                    color={SHEET_TEXT}
                   >
                     {copy.bills.notesLabel}
                   </Text>
                   <Text
-                    fontSize="7.2pt"
-                    color="#374151"
+                    fontSize="8pt"
+                    color={SHEET_TEXT}
                     lineHeight="1.35"
                     mt="1pt"
                     whiteSpace="pre-line"
@@ -515,16 +612,9 @@ function CashMemoSheetPage({
                 </>
               )}
             </Box>
-            <Flex direction="column" gap="1.5pt">
-              {page.continuedLabel && (
-                <Text fontSize="7pt" fontWeight="700" color="#374151">
-                  {page.continuedLabel}
-                </Text>
-              )}
-              <Text fontSize="7.2pt" color="#4B5563">
-                {copy.bills.thankYouNote}
-              </Text>
-            </Flex>
+            <Text fontSize="8pt" fontWeight="700" color={SHEET_TEXT}>
+              {copy.bills.thankYouNote}
+            </Text>
           </Flex>
 
           <Flex
@@ -537,13 +627,15 @@ function CashMemoSheetPage({
             <Flex direction="column" align="flex-end" mt="24pt">
               <Box
                 w="96pt"
-                borderTop="0.75pt solid #6B7280"
+                borderTopWidth="0.75pt"
+                borderTopStyle="solid"
+                borderColor={INNER_BORDER_COLOR}
                 mb="2pt"
               />
               <Text
-                fontSize="7.2pt"
+                fontSize="8pt"
                 fontWeight="700"
-                color="#374151"
+                color={SHEET_TEXT}
                 textAlign="right"
               >
                 {copy.bills.authorisedSignatoryLabel}
@@ -568,15 +660,17 @@ export function CashMemoSheet({
   copyLabel: string;
 }) {
   return (
-    <Flex direction="column" gap="6" w="full" maxW="148mm">
-      {model.pages.map((page) => (
-        <CashMemoSheetPage
-          key={`${model.billNumber}-${copyLabel}-p${page.pageNumber}`}
-          model={model}
-          page={page}
-          copyLabel={copyLabel}
-        />
-      ))}
-    </Flex>
+    <Box w="full" maxW="148mm" overflowX="auto">
+      <Flex direction="column" gap="6" w="full" minW="420px">
+        {model.pages.map((page) => (
+          <CashMemoSheetPage
+            key={`${model.billNumber}-${copyLabel}-p${page.pageNumber}`}
+            model={model}
+            page={page}
+            copyLabel={copyLabel}
+          />
+        ))}
+      </Flex>
+    </Box>
   );
 }

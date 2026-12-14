@@ -14,9 +14,11 @@ export interface SearchableComboboxItem {
   keywords?: string | null;
 }
 
+const MAX_RENDERED_ITEMS = 80;
+
 /**
  * Shared Chakra UI v3 searchable `Combobox` with `openOnClick`, optional keyword
- * matching, clear trigger, and optional `Portal` container ref for dialogs.
+ * matching, `autohighlight`, clear trigger, and optional `Portal` container ref.
  */
 export function SearchableCombobox({
   items,
@@ -47,30 +49,30 @@ export function SearchableCombobox({
 }) {
   const { contains } = useFilter({ sensitivity: "base" });
 
-  const selectedLabel = useMemo(
-    () => items.find((item) => item.value === value)?.label ?? "",
-    [items, value],
+  const labelByValue = useMemo(
+    () => new Map(items.map((item) => [item.value, item.label])),
+    [items],
   );
 
-  const [prevSelectedLabel, setPrevSelectedLabel] = useState(selectedLabel);
-  const [inputValue, setInputValue] = useState(selectedLabel);
+  const selectedLabel = labelByValue.get(value) ?? "";
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
 
-  if (prevSelectedLabel !== selectedLabel) {
-    setPrevSelectedLabel(selectedLabel);
-    setInputValue(selectedLabel);
-  }
+  const inputValue = isOpen ? (searchQuery ?? selectedLabel) : selectedLabel;
 
   const filteredItems = useMemo(() => {
-    const search = inputValue.trim();
-    if (!search || search === selectedLabel) {
-      return items;
-    }
-    return items.filter(
-      (item) =>
-        contains(item.label, search) ||
-        (item.keywords ? contains(item.keywords, search) : false),
-    );
-  }, [items, inputValue, selectedLabel, contains]);
+    const search = (searchQuery ?? "").trim();
+    const matched = !search
+      ? items
+      : items.filter(
+          (item) =>
+            contains(item.label, search) ||
+            (item.keywords ? contains(item.keywords, search) : false),
+        );
+    return matched.length > MAX_RENDERED_ITEMS
+      ? matched.slice(0, MAX_RENDERED_ITEMS)
+      : matched;
+  }, [items, searchQuery, contains]);
 
   const collection = useMemo(
     () => createListCollection({ items: filteredItems }),
@@ -81,20 +83,23 @@ export function SearchableCombobox({
     <Combobox.Root
       size={size}
       openOnClick
+      inputBehavior="autohighlight"
       collection={collection}
       value={value ? [value] : []}
       inputValue={inputValue}
       disabled={disabled}
       invalid={invalid}
       onValueChange={(details) => {
+        setSearchQuery(null);
         onValueChange(details.value[0] ?? "");
       }}
       onInputValueChange={(details) => {
-        setInputValue(details.inputValue);
+        setSearchQuery(details.inputValue);
       }}
       onOpenChange={(details) => {
+        setIsOpen(details.open);
         if (!details.open) {
-          setInputValue(selectedLabel);
+          setSearchQuery(null);
         }
       }}
     >
@@ -111,7 +116,12 @@ export function SearchableCombobox({
       </Combobox.Control>
       <Portal container={portalRef}>
         <Combobox.Positioner>
-          <Combobox.Content>
+          <Combobox.Content
+            bg={{ _light: "white", _dark: "gray.900" }}
+            borderWidth="1px"
+            borderColor="border"
+            shadow="lg"
+          >
             <Combobox.Empty>{emptyLabel}</Combobox.Empty>
             {collection.items.map((item) => (
               <Combobox.Item key={item.value} item={item}>

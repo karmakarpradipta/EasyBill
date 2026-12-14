@@ -59,6 +59,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RangeDatePicker } from "@/components/ui/date-picker";
 import { ListToolbar } from "@/components/ui/list-toolbar";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 
 const TYPE_COLOR_MAP: Record<TrashItemType, string> = {
   bill: "blue",
@@ -83,11 +84,11 @@ function TrashEntityIcon({ type }: { type: TrashItemType }) {
   }
 }
 
-function TreeNodeCheckbox() {
+function TreeNodeCheckbox({ ariaLabel }: { ariaLabel: string }) {
   const nodeState = useTreeViewNodeContext();
   return (
     <TreeView.NodeCheckbox
-      aria-label="Select item"
+      aria-label={ariaLabel}
       onClick={(e) => e.stopPropagation()}
     >
       <Checkmark
@@ -295,15 +296,7 @@ export function UniversalTrashManager({
     [rootNodes],
   );
 
-  // Auto-expand matching branches while filtering/searching so parents stay visible
-  const activeExpandedValue = useMemo(() => {
-    if (hasFilters) {
-      return collection.getBranchValues();
-    }
-    return expandedValue;
-  }, [collection, expandedValue, hasFilters]);
-
-  // Resolve checked top-most nodes (checking a parent selects the whole parent when ALL full-tree descendants are checked)
+  // Resolve checked top-most nodes (checking a parent selects the whole parent only when no trashed descendants are hidden by active filters)
   const selectedTopNodes = useMemo(() => {
     if (checkedValue.length === 0) return [] as TrashTreeNode[];
     const checkedSet = new Set(checkedValue);
@@ -315,6 +308,7 @@ export function UniversalTrashManager({
 
     const isNodeFullyChecked = (node: TrashTreeNode): boolean => {
       const fullNode = fullNodeMap.get(node.key) ?? node;
+      if (fullNode.hasHiddenChildren) return false;
       const leaves = getFullLeafKeys(fullNode);
       return leaves.length > 0 && leaves.every((k) => checkedSet.has(k));
     };
@@ -765,7 +759,12 @@ export function UniversalTrashManager({
                 </Select.Control>
                 <Portal>
                   <Select.Positioner>
-                    <Select.Content>
+                    <Select.Content
+                      bg={{ _light: "white", _dark: "gray.900" }}
+                      borderWidth="1px"
+                      borderColor="border"
+                      shadow="lg"
+                    >
                       {typeCollection.items.map((item) => (
                         <Select.Item key={item.value} item={item}>
                           <Select.ItemText>{item.label}</Select.ItemText>
@@ -798,7 +797,7 @@ export function UniversalTrashManager({
         ) : (
           <TreeView.Root
             collection={collection}
-            expandedValue={activeExpandedValue}
+            expandedValue={expandedValue}
             onExpandedChange={(details) =>
               setExpandedValue(details.expandedValue)
             }
@@ -858,18 +857,19 @@ export function UniversalTrashManager({
                 render={({ node, nodeState }) => {
                   const rowMenu = (
                     <Menu.Root positioning={{ placement: "bottom-end" }}>
-                      <Menu.Trigger asChild>
-                        <IconButton
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-label={t.common.actions}
-                          title={t.common.actions}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <EllipsisVertical size={16} />
-                        </IconButton>
-                      </Menu.Trigger>
+                      <Tooltip content={t.common.actions}>
+                        <Menu.Trigger asChild>
+                          <IconButton
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t.common.actions}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <EllipsisVertical size={16} />
+                          </IconButton>
+                        </Menu.Trigger>
+                      </Tooltip>
                       <Portal>
                         <Menu.Positioner>
                           <Menu.Content
@@ -913,9 +913,10 @@ export function UniversalTrashManager({
                                   _dark: "gray.800",
                                 },
                               }}
-                              onClick={() =>
-                                handleRestoreRequest([node], node.title)
-                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRestoreRequest([node], node.title);
+                              }}
                             >
                               <RotateCcw size={16} />
                               {t.common.restore}
@@ -935,12 +936,13 @@ export function UniversalTrashManager({
                                   _dark: "red.950",
                                 },
                               }}
-                              onClick={() =>
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 void openPermanentDeleteModal(
                                   [{ type: node.type, id: node.id }],
                                   node.title,
-                                )
-                              }
+                                );
+                              }}
                             >
                               <Trash2 size={16} />
                               {t.bills.permanentDeleteButton}
@@ -964,10 +966,15 @@ export function UniversalTrashManager({
                     </HStack>
                   );
 
+                  const checkboxAriaLabel = formatMessage(
+                    t.trash.selectItemAria,
+                    { title: node.title },
+                  );
+
                   if (nodeState.isBranch) {
                     return (
-                      <TreeView.BranchControl role="none" minH="11" pr="2">
-                        <TreeNodeCheckbox />
+                      <TreeView.BranchControl minH="11" pr="2">
+                        <TreeNodeCheckbox ariaLabel={checkboxAriaLabel} />
                         <TreeView.BranchTrigger
                           aria-label={node.title}
                           display="inline-flex"
@@ -987,7 +994,7 @@ export function UniversalTrashManager({
 
                   return (
                     <TreeView.Item minH="11" pr="2">
-                      <TreeNodeCheckbox />
+                      <TreeNodeCheckbox ariaLabel={checkboxAriaLabel} />
                       <Box w="4" flexShrink={0} />
                       <TreeView.ItemText asChild minW="0">
                         {renderRowTitleAndBadges(node)}
@@ -1047,9 +1054,11 @@ export function UniversalTrashManager({
                 {t.bills.permanentDeleteButton}
               </Button>
 
-              <ActionBar.CloseTrigger asChild>
-                <CloseButton size="sm" aria-label={t.common.close} />
-              </ActionBar.CloseTrigger>
+              <Tooltip content={t.common.close}>
+                <ActionBar.CloseTrigger asChild>
+                  <CloseButton size="sm" aria-label={t.common.close} />
+                </ActionBar.CloseTrigger>
+              </Tooltip>
             </ActionBar.Content>
           </ActionBar.Positioner>
         </Portal>

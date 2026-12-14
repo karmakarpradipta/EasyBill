@@ -1,3 +1,5 @@
+import { cacheLife, cacheTag } from "next/cache";
+import { connection } from "next/server";
 import { asc, eq, inArray, and } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import {
@@ -99,7 +101,13 @@ export interface BillDetail {
   items: BillDetailItem[];
 }
 
-export async function getBillFormOptions(): Promise<BillFormOptions> {
+async function getCachedBillFormCatalog(): Promise<
+  Omit<BillFormOptions, "todayDate">
+> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("markets", "customers", "products", "units");
+
   const [customerRows, marketRows, productRows, packRows] = await Promise.all([
     db
       .select({
@@ -156,7 +164,12 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
       })
       .from(productPackUnits)
       .innerJoin(products, eq(productPackUnits.productId, products.id))
-      .where(eq(products.isSoftDeleted, false))
+      .where(
+        and(
+          eq(products.isSoftDeleted, false),
+          eq(productPackUnits.isSoftDeleted, false),
+        ),
+      )
       .orderBy(asc(productPackUnits.name)),
   ]);
 
@@ -199,63 +212,75 @@ export async function getBillFormOptions(): Promise<BillFormOptions> {
       defaultRate: row.defaultRate,
       packUnits: packsByProduct.get(row.id) ?? [],
     })),
+  };
+}
+
+export async function getBillFormOptions(): Promise<BillFormOptions> {
+  const [catalog] = await Promise.all([
+    getCachedBillFormCatalog(),
+    connection(),
+  ]);
+  return {
+    ...catalog,
     todayDate: getTodayIsoDate(),
   };
 }
 
 export async function getBillDetail(id: string): Promise<BillDetail | null> {
-  const [bill] = await db
-    .select({
-      id: bills.id,
-      billNumber: bills.billNumber,
-      billYear: bills.billYear,
-      sequence: bills.sequence,
-      billDate: bills.billDate,
-      customerId: bills.customerId,
-      marketId: bills.marketId,
-      customerName: bills.customerName,
-      customerNameBn: bills.customerNameBn,
-      customerPhone: bills.customerPhone,
-      customerAddress: bills.customerAddress,
-      marketName: bills.marketName,
-      marketNameBn: bills.marketNameBn,
-      subtotal: bills.subtotal,
-      totalDiscount: bills.totalDiscount,
-      totalAmount: bills.totalAmount,
-      notes: bills.notes,
-      isSoftDeleted: bills.isSoftDeleted,
-      deletedAt: bills.deletedAt,
-    })
-    .from(bills)
-    .where(eq(bills.id, id))
-    .limit(1);
+  const [billRows, items] = await Promise.all([
+    db
+      .select({
+        id: bills.id,
+        billNumber: bills.billNumber,
+        billYear: bills.billYear,
+        sequence: bills.sequence,
+        billDate: bills.billDate,
+        customerId: bills.customerId,
+        marketId: bills.marketId,
+        customerName: bills.customerName,
+        customerNameBn: bills.customerNameBn,
+        customerPhone: bills.customerPhone,
+        customerAddress: bills.customerAddress,
+        marketName: bills.marketName,
+        marketNameBn: bills.marketNameBn,
+        subtotal: bills.subtotal,
+        totalDiscount: bills.totalDiscount,
+        totalAmount: bills.totalAmount,
+        notes: bills.notes,
+        isSoftDeleted: bills.isSoftDeleted,
+        deletedAt: bills.deletedAt,
+      })
+      .from(bills)
+      .where(eq(bills.id, id))
+      .limit(1),
+    db
+      .select({
+        id: billItems.id,
+        position: billItems.position,
+        productId: billItems.productId,
+        packUnitId: billItems.packUnitId,
+        productName: billItems.productName,
+        productNameBn: billItems.productNameBn,
+        unitName: billItems.unitName,
+        unitNameBn: billItems.unitNameBn,
+        baseUnitName: billItems.baseUnitName,
+        baseUnitNameBn: billItems.baseUnitNameBn,
+        baseUnitSymbol: billItems.baseUnitSymbol,
+        quantity: billItems.quantity,
+        rate: billItems.rate,
+        discountType: billItems.discountType,
+        discountValue: billItems.discountValue,
+        grossAmount: billItems.grossAmount,
+        discountAmount: billItems.discountAmount,
+        amount: billItems.amount,
+      })
+      .from(billItems)
+      .where(eq(billItems.billId, id))
+      .orderBy(asc(billItems.position)),
+  ]);
 
+  const bill = billRows[0];
   if (!bill) return null;
-
-  const items = await db
-    .select({
-      id: billItems.id,
-      position: billItems.position,
-      productId: billItems.productId,
-      packUnitId: billItems.packUnitId,
-      productName: billItems.productName,
-      productNameBn: billItems.productNameBn,
-      unitName: billItems.unitName,
-      unitNameBn: billItems.unitNameBn,
-      baseUnitName: billItems.baseUnitName,
-      baseUnitNameBn: billItems.baseUnitNameBn,
-      baseUnitSymbol: billItems.baseUnitSymbol,
-      quantity: billItems.quantity,
-      rate: billItems.rate,
-      discountType: billItems.discountType,
-      discountValue: billItems.discountValue,
-      grossAmount: billItems.grossAmount,
-      discountAmount: billItems.discountAmount,
-      amount: billItems.amount,
-    })
-    .from(billItems)
-    .where(eq(billItems.billId, bill.id))
-    .orderBy(asc(billItems.position));
 
   return {
     id: bill.id,

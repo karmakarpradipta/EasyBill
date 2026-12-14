@@ -73,9 +73,20 @@ const DATE_FORMATTERS: Record<Language, Intl.DateTimeFormat> = {
   }),
 };
 
+const TIMESTAMP_FORMATTERS: Record<Language, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeZone: "Asia/Kolkata",
+  }),
+  bn: new Intl.DateTimeFormat("bn-BD-u-nu-latn", {
+    dateStyle: "long",
+    timeZone: "Asia/Kolkata",
+  }),
+};
+
 /**
- * Formats a date using short month names in English (`Dec 6, 2026`) and
- * full month names with Latin numerals in Bengali (`6 ডিসেম্বর, 2026`).
+ * Formats a calendar date (`YYYY-MM-DD`) using UTC midnight so the calendar day
+ * never shifts across server/browser timezones.
  */
 export function formatDate(
   date: Date | string | number,
@@ -83,4 +94,16 @@ export function formatDate(
 ): string {
   const parsed = date instanceof Date ? date : new Date(date);
   return DATE_FORMATTERS[normalizeLanguage(value)].format(parsed);
+}
+
+/**
+ * Formats an instant timestamp (`createdAt`, `updatedAt`, `deletedAt`) in
+ * `Asia/Kolkata` (IST) so late-night operations display the local business day.
+ */
+export function formatTimestamp(
+  date: Date | string | number,
+  value?: string | null,
+): string {
+  const parsed = date instanceof Date ? date : new Date(date);
+  return TIMESTAMP_FORMATTERS[normalizeLanguage(value)].format(parsed);
 }

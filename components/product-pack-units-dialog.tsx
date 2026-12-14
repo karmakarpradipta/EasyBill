@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
+import Decimal from "decimal.js";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import {
@@ -39,6 +40,7 @@ import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export interface PackUnitRow {
   id: string;
@@ -68,12 +70,28 @@ interface PackFormValues {
   rate: string;
 }
 
-export function ProductPackUnitsDialog({
+function getEffectiveUnitRate(rate: string, quantityInBase: string): string {
+  try {
+    const qty = new Decimal(quantityInBase);
+    if (!qty.isFinite() || qty.lte(0)) return formatInr(0);
+    return formatInr(new Decimal(rate).div(qty).toFixed(2));
+  } catch {
+    return formatInr(0);
+  }
+}
+
+/**
+ * Shared pack-units table and inline Add / Edit / Delete workflow used inside
+ * both `ProductPackUnitsDialog` and the dedicated `/dashboard/products/[id]` page.
+ */
+export function ProductPackUnitsPanel({
   product,
-  onClose,
+  detailed = false,
+  onBusyChange,
 }: {
-  product: ProductWithPacks | null;
-  onClose: () => void;
+  product: ProductWithPacks;
+  detailed?: boolean;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const { language, t } = useLanguage();
@@ -84,7 +102,7 @@ export function ProductPackUnitsDialog({
   const [packToDelete, setPackToDelete] = useState<PackUnitRow | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const allowDecimal = product?.baseUnitAllowDecimal ?? false;
+  const allowDecimal = product.baseUnitAllowDecimal;
 
   const schema = useMemo(
     () =>
@@ -160,16 +178,9 @@ export function ProductPackUnitsDialog({
     });
   }
 
-  function handleDialogOpenChange(open: boolean) {
-    if (!open && !isSubmitting && !isDeleting) {
-      resetToCreateMode();
-      onClose();
-    }
-  }
-
   async function onSubmit(values: PackFormValues) {
-    if (!product) return;
     setFormError(null);
+    onBusyChange?.(true);
 
     const result = editingPack
       ? await updatePackUnit({
@@ -181,6 +192,8 @@ export function ProductPackUnitsDialog({
           productId: product.id,
           ...values,
         });
+
+    onBusyChange?.(false);
 
     if (!result.success) {
       setFormError(result.message);
@@ -205,8 +218,10 @@ export function ProductPackUnitsDialog({
   async function handleConfirmDeletePack() {
     if (!packToDelete) return;
     setIsDeleting(true);
+    onBusyChange?.(true);
     const result = await deletePackUnit(packToDelete.id);
     setIsDeleting(false);
+    onBusyChange?.(false);
 
     if (!result.success) {
       toaster.create({
@@ -228,295 +243,282 @@ export function ProductPackUnitsDialog({
     router.refresh();
   }
 
-  const unitLabel = product
-    ? product.baseUnitSymbol ||
-      getLocalizedName(product.baseUnitName, product.baseUnitNameBn, language)
-    : "";
+  const unitLabel =
+    product.baseUnitSymbol ||
+    getLocalizedName(product.baseUnitName, product.baseUnitNameBn, language);
   const qtyField = register("quantityInBase");
   const rateField = register("rate");
 
   return (
     <>
-      <Dialog.Root
-        open={!!product}
-        onOpenChange={(details) => handleDialogOpenChange(details.open)}
-        placement="center"
-        size="lg"
-      >
-        <Portal>
-          <Dialog.Backdrop />
-          <Dialog.Positioner p="4">
-            <Dialog.Content rounded="xl">
-              <Dialog.Header
-                px="6"
-                py="4"
-                borderBottomWidth="1px"
-                alignItems="center"
-                justifyContent="space-between"
-              >
-                <Stack gap="0.5">
-                  <Dialog.Title textStyle="xl">
-                    {product
-                      ? formatMessage(t.products.packsModalTitle, {
-                          name: getLocalizedName(
-                            product.name,
-                            product.nameBn,
-                            language,
-                          ),
-                        })
-                      : ""}
-                  </Dialog.Title>
-                  {product && (
-                    <Text textStyle="xs" color="fg.muted">
-                      {formatMessage(t.products.packsModalSubtitle, {
-                        unit: product.baseUnitSymbol
-                          ? `${product.baseUnitName} (${product.baseUnitSymbol})`
-                          : product.baseUnitName,
-                        rate: formatInr(product.defaultRate),
-                      })}
-                    </Text>
-                  )}
-                </Stack>
-                <IconButton
-                  type="button"
-                  variant="ghost"
+      <Stack gap="6">
+        <Table.ScrollArea p="px">
+          <Table.Root
+            size={detailed ? "lg" : "md"}
+            variant="outline"
+            interactive
+            bg="bg.panel"
+          >
+            <Table.Header bg="bg.emphasized">
+              <Table.Row>
+                <Table.ColumnHeader>
+                  {t.products.packsColName}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t.products.packsColQty}
+                </Table.ColumnHeader>
+                <Table.ColumnHeader>
+                  {t.products.packsColRate}
+                </Table.ColumnHeader>
+                {detailed && (
+                  <Table.ColumnHeader>
+                    {t.products.effectiveUnitRateCol}
+                  </Table.ColumnHeader>
+                )}
+                <Table.ColumnHeader textAlign="end">
+                  {t.common.actions}
+                </Table.ColumnHeader>
+              </Table.Row>
+            </Table.Header>
+            <Table.Body>
+              {product.packUnits.length === 0 ? (
+                <TableEmptyRow
+                  colSpan={detailed ? 5 : 4}
                   size="sm"
-                  aria-label={t.common.close}
-                  disabled={isSubmitting || isDeleting}
-                  onClick={() => handleDialogOpenChange(false)}
-                >
-                  <X size={18} />
-                </IconButton>
-              </Dialog.Header>
+                  message={t.products.packsEmpty}
+                />
+              ) : (
+                product.packUnits.map((pack) => {
+                  const localizedPackName = getLocalizedName(
+                    pack.name,
+                    pack.nameBn,
+                    language,
+                  );
+                  const secondaryPackName =
+                    detailed && pack.nameBn
+                      ? language === "bn"
+                        ? pack.name
+                        : pack.nameBn
+                      : null;
 
-              <Dialog.Body px="6" py="6">
-                <Stack gap="6">
-                  <Table.ScrollArea p="px">
-                    <Table.Root
-                      size="md"
-                      variant="outline"
-                      interactive
-                      bg="bg.panel"
-                    >
-                      <Table.Header bg="bg.emphasized">
-                        <Table.Row>
-                          <Table.ColumnHeader>
-                            {t.products.packsColName}
-                          </Table.ColumnHeader>
-                          <Table.ColumnHeader>
-                            {t.products.packsColQty}
-                          </Table.ColumnHeader>
-                          <Table.ColumnHeader>
-                            {t.products.packsColRate}
-                          </Table.ColumnHeader>
-                          <Table.ColumnHeader textAlign="end">
-                            {t.common.actions}
-                          </Table.ColumnHeader>
-                        </Table.Row>
-                      </Table.Header>
-                      <Table.Body>
-                        {!product || product.packUnits.length === 0 ? (
-                          <TableEmptyRow
-                            colSpan={4}
-                            size="sm"
-                            message={t.products.packsEmpty}
-                          />
-                        ) : (
-                          product.packUnits.map((pack) => (
-                            <Table.Row key={pack.id}>
-                              <Table.Cell>
-                                <Text fontWeight="medium" textStyle="sm">
-                                  {getLocalizedName(
-                                    pack.name,
-                                    pack.nameBn,
-                                    language,
-                                  )}
-                                </Text>
-                              </Table.Cell>
-                              <Table.Cell>
-                                <Text textStyle="sm" color="fg.muted">
-                                  {formatQuantity(pack.quantityInBase)}{" "}
-                                  {unitLabel}
-                                </Text>
-                              </Table.Cell>
-                              <Table.Cell>
-                                <Text textStyle="sm" fontWeight="medium">
-                                  {formatInr(pack.rate)}
-                                </Text>
-                              </Table.Cell>
-                              <Table.Cell textAlign="end">
-                                <HStack justify="flex-end" gap="1">
-                                  <IconButton
-                                    type="button"
-                                    variant="ghost"
-                                    size="xs"
-                                    colorPalette="green"
-                                    aria-label={t.common.edit}
-                                    title={t.common.edit}
-                                    onClick={() => handleEditClick(pack)}
-                                  >
-                                    <SquarePen size={14} />
-                                  </IconButton>
-                                  <IconButton
-                                    type="button"
-                                    variant="ghost"
-                                    size="xs"
-                                    colorPalette="red"
-                                    aria-label={t.common.delete}
-                                    title={t.common.delete}
-                                    onClick={() => setPackToDelete(pack)}
-                                  >
-                                    <Trash2 size={14} />
-                                  </IconButton>
-                                </HStack>
-                              </Table.Cell>
-                            </Table.Row>
-                          ))
-                        )}
-                      </Table.Body>
-                    </Table.Root>
-                  </Table.ScrollArea>
-
-                  <Separator />
-
-                  <Box>
-                    <form onSubmit={handleSubmit(onSubmit)} noValidate>
-                      <Stack gap="4">
-                        <HStack justify="space-between" align="center">
-                          <Heading as="h3" size="md">
-                            {editingPack
-                              ? t.products.packEditTitle
-                              : t.products.packAddTitle}
-                          </Heading>
-                          {editingPack && (
-                            <Button
+                  return (
+                    <Table.Row key={pack.id}>
+                      <Table.Cell>
+                        <Stack gap="0.5">
+                          <Text
+                            fontWeight="medium"
+                            textStyle={detailed ? "md" : "sm"}
+                          >
+                            {localizedPackName}
+                          </Text>
+                          {secondaryPackName && (
+                            <Text textStyle="xs" color="fg.muted">
+                              {secondaryPackName}
+                            </Text>
+                          )}
+                        </Stack>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Text
+                          textStyle={detailed ? "md" : "sm"}
+                          color="fg.muted"
+                        >
+                          {formatQuantity(pack.quantityInBase)} {unitLabel}
+                        </Text>
+                      </Table.Cell>
+                      <Table.Cell>
+                        <Text
+                          textStyle={detailed ? "md" : "sm"}
+                          fontWeight="medium"
+                        >
+                          {formatInr(pack.rate)}
+                        </Text>
+                      </Table.Cell>
+                      {detailed && (
+                        <Table.Cell>
+                          <Text textStyle="sm" color="fg.muted">
+                            {getEffectiveUnitRate(
+                              pack.rate,
+                              pack.quantityInBase,
+                            )}{" "}
+                            / {unitLabel}
+                          </Text>
+                        </Table.Cell>
+                      )}
+                      <Table.Cell textAlign="end">
+                        <HStack justify="flex-end" gap="1">
+                          <Tooltip content={t.common.edit}>
+                            <IconButton
                               type="button"
                               variant="ghost"
-                              size="xs"
-                              onClick={resetToCreateMode}
+                              size={detailed ? "sm" : "xs"}
+                              colorPalette="green"
+                              aria-label={t.common.edit}
+                              onClick={() => handleEditClick(pack)}
                             >
-                              {t.products.packCancelEdit}
-                            </Button>
-                          )}
+                              <SquarePen size={detailed ? 16 : 14} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip content={t.common.delete}>
+                            <IconButton
+                              type="button"
+                              variant="ghost"
+                              size={detailed ? "sm" : "xs"}
+                              colorPalette="red"
+                              aria-label={t.common.delete}
+                              onClick={() => setPackToDelete(pack)}
+                            >
+                              <Trash2 size={detailed ? 16 : 14} />
+                            </IconButton>
+                          </Tooltip>
                         </HStack>
+                      </Table.Cell>
+                    </Table.Row>
+                  );
+                })
+              )}
+            </Table.Body>
+          </Table.Root>
+        </Table.ScrollArea>
 
-                        <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
-                          <Field.Root invalid={!!errors.name}>
-                            <Field.Label textStyle="sm">
-                              {t.products.packNameLabel}
-                            </Field.Label>
-                            <Input
-                              size="lg"
-                              type="text"
-                              placeholder={t.products.packNamePlaceholder}
-                              {...register("name")}
-                            />
-                            <Field.ErrorText textStyle="sm">
-                              {errors.name?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
+        <Separator />
 
-                          <Field.Root invalid={!!errors.nameBn}>
-                            <Field.Label textStyle="sm">
-                              {t.common.nameBnLabel}
-                            </Field.Label>
-                            <Input
-                              size="lg"
-                              type="text"
-                              placeholder={t.common.nameBnPlaceholder}
-                              {...register("nameBn")}
-                            />
-                            <Field.ErrorText textStyle="sm">
-                              {errors.nameBn?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
-                        </SimpleGrid>
+        <Box>
+          <form onSubmit={handleSubmit(onSubmit)} noValidate>
+            <Stack gap="4">
+              <HStack justify="space-between" align="center">
+                <Heading as="h3" size="md">
+                  {editingPack
+                    ? t.products.packEditTitle
+                    : t.products.packAddTitle}
+                </Heading>
+                {editingPack && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={resetToCreateMode}
+                  >
+                    {t.products.packCancelEdit}
+                  </Button>
+                )}
+              </HStack>
 
-                        <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
-                          <Field.Root invalid={!!errors.quantityInBase}>
-                            <Field.Label textStyle="sm">
-                              {formatMessage(t.products.packQtyLabel, {
-                                unit: unitLabel,
-                              })}
-                            </Field.Label>
-                            <Input
-                              size="lg"
-                              type="text"
-                              inputMode={allowDecimal ? "decimal" : "numeric"}
-                              placeholder={allowDecimal ? "12.5" : "12"}
-                              {...qtyField}
-                              onChange={(event) => {
-                                qtyField.onChange(event);
-                                if (product && !rateManuallyEdited) {
-                                  const prefilled = calculatePackRate(
-                                    event.target.value,
-                                    product.defaultRate,
-                                  );
-                                  if (prefilled) {
-                                    setValue("rate", prefilled);
-                                  }
-                                }
-                              }}
-                            />
-                            <Field.HelperText textStyle="xs">
-                              {allowDecimal
-                                ? t.products.packQtyHintDecimal
-                                : t.products.packQtyHintWhole}
-                            </Field.HelperText>
-                            <Field.ErrorText textStyle="sm">
-                              {errors.quantityInBase?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
+              <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
+                <Field.Root invalid={!!errors.name}>
+                  <Field.Label textStyle="sm">
+                    {t.products.packNameLabel}
+                  </Field.Label>
+                  <Input
+                    size="lg"
+                    type="text"
+                    placeholder={t.products.packNamePlaceholder}
+                    {...register("name")}
+                  />
+                  <Field.ErrorText textStyle="sm">
+                    {errors.name?.message}
+                  </Field.ErrorText>
+                </Field.Root>
 
-                          <Field.Root invalid={!!errors.rate}>
-                            <Field.Label textStyle="sm">
-                              {t.products.packRateLabel}
-                            </Field.Label>
-                            <Input
-                              size="lg"
-                              type="text"
-                              inputMode="decimal"
-                              placeholder={t.products.defaultRatePlaceholder}
-                              {...rateField}
-                              onChange={(event) => {
-                                rateField.onChange(event);
-                                setRateManuallyEdited(
-                                  event.target.value.trim().length > 0,
-                                );
-                              }}
-                            />
-                            <Field.HelperText textStyle="xs">
-                              {t.products.packRateHelper}
-                            </Field.HelperText>
-                            <Field.ErrorText textStyle="sm">
-                              {errors.rate?.message}
-                            </Field.ErrorText>
-                          </Field.Root>
-                        </SimpleGrid>
+                <Field.Root invalid={!!errors.nameBn}>
+                  <Field.Label textStyle="sm">
+                    {t.common.nameBnLabel}
+                  </Field.Label>
+                  <Input
+                    size="lg"
+                    type="text"
+                    placeholder={t.common.nameBnPlaceholder}
+                    {...register("nameBn")}
+                  />
+                  <Field.HelperText textStyle="xs">
+                    {t.common.nameBnHelper}
+                  </Field.HelperText>
+                  <Field.ErrorText textStyle="sm">
+                    {errors.nameBn?.message}
+                  </Field.ErrorText>
+                </Field.Root>
+              </SimpleGrid>
 
-                        {formError && (
-                          <Alert.Root status="error" size="md">
-                            <Alert.Indicator />
-                            <Alert.Title textStyle="sm">{formError}</Alert.Title>
-                          </Alert.Root>
-                        )}
+              <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
+                <Field.Root invalid={!!errors.quantityInBase}>
+                  <Field.Label textStyle="sm">
+                    {formatMessage(t.products.packQtyLabel, {
+                      unit: unitLabel,
+                    })}
+                  </Field.Label>
+                  <Input
+                    size="lg"
+                    type="text"
+                    inputMode={allowDecimal ? "decimal" : "numeric"}
+                    placeholder={allowDecimal ? "12.5" : "12"}
+                    {...qtyField}
+                    onChange={(event) => {
+                      qtyField.onChange(event);
+                      if (!rateManuallyEdited) {
+                        const prefilled = calculatePackRate(
+                          event.target.value,
+                          product.defaultRate,
+                        );
+                        if (prefilled) {
+                          setValue("rate", prefilled);
+                        }
+                      }
+                    }}
+                  />
+                  <Field.HelperText textStyle="xs">
+                    {allowDecimal
+                      ? t.products.packQtyHintDecimal
+                      : t.products.packQtyHintWhole}
+                  </Field.HelperText>
+                  <Field.ErrorText textStyle="sm">
+                    {errors.quantityInBase?.message}
+                  </Field.ErrorText>
+                </Field.Root>
 
-                        <HStack justify="flex-end">
-                          <Button type="submit" size="md" loading={isSubmitting}>
-                            {editingPack
-                              ? t.products.packSaveButton
-                              : t.products.packAddButton}
-                          </Button>
-                        </HStack>
-                      </Stack>
-                    </form>
-                  </Box>
-                </Stack>
-              </Dialog.Body>
-            </Dialog.Content>
-          </Dialog.Positioner>
-        </Portal>
-      </Dialog.Root>
+                <Field.Root invalid={!!errors.rate}>
+                  <Field.Label textStyle="sm">
+                    {t.products.packRateLabel}
+                  </Field.Label>
+                  <Input
+                    size="lg"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder={t.products.defaultRatePlaceholder}
+                    {...rateField}
+                    onChange={(event) => {
+                      rateField.onChange(event);
+                      setRateManuallyEdited(
+                        event.target.value.trim().length > 0,
+                      );
+                    }}
+                  />
+                  <Field.HelperText textStyle="xs">
+                    {t.products.packRateHelper}
+                  </Field.HelperText>
+                  <Field.ErrorText textStyle="sm">
+                    {errors.rate?.message}
+                  </Field.ErrorText>
+                </Field.Root>
+              </SimpleGrid>
+
+              {formError && (
+                <Alert.Root status="error" size="md">
+                  <Alert.Indicator />
+                  <Alert.Title textStyle="sm">{formError}</Alert.Title>
+                </Alert.Root>
+              )}
+
+              <HStack justify="flex-end">
+                <Button type="submit" size="md" loading={isSubmitting}>
+                  {editingPack
+                    ? t.products.packSaveButton
+                    : t.products.packAddButton}
+                </Button>
+              </HStack>
+            </Stack>
+          </form>
+        </Box>
+      </Stack>
 
       <ConfirmDialog
         open={!!packToDelete}
@@ -541,5 +543,101 @@ export function ProductPackUnitsDialog({
         onConfirm={handleConfirmDeletePack}
       />
     </>
+  );
+}
+
+export function ProductPackUnitsDialog({
+  product,
+  onClose,
+}: {
+  product: ProductWithPacks | null;
+  onClose: () => void;
+}) {
+  const { language, t } = useLanguage();
+  const [isBusy, setIsBusy] = useState(false);
+
+  function handleDialogOpenChange(open: boolean) {
+    if (!open && !isBusy) {
+      onClose();
+    }
+  }
+
+  return (
+    <Dialog.Root
+      open={!!product}
+      onOpenChange={(details) => handleDialogOpenChange(details.open)}
+      placement="center"
+      scrollBehavior="inside"
+      size="lg"
+    >
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner p="4">
+          <Dialog.Content rounded="xl">
+            <Dialog.Header
+              px="6"
+              py="4"
+              borderBottomWidth="1px"
+              alignItems="center"
+              justifyContent="space-between"
+            >
+              <Stack gap="0.5">
+                <Dialog.Title textStyle="xl">
+                  {product
+                    ? formatMessage(t.products.packsModalTitle, {
+                        name: getLocalizedName(
+                          product.name,
+                          product.nameBn,
+                          language,
+                        ),
+                      })
+                    : ""}
+                </Dialog.Title>
+                {product && (
+                  <Text textStyle="xs" color="fg.muted">
+                    {formatMessage(t.products.packsModalSubtitle, {
+                      unit: product.baseUnitSymbol
+                        ? `${getLocalizedName(
+                            product.baseUnitName,
+                            product.baseUnitNameBn,
+                            language,
+                          )} (${product.baseUnitSymbol})`
+                        : getLocalizedName(
+                            product.baseUnitName,
+                            product.baseUnitNameBn,
+                            language,
+                          ),
+                      rate: formatInr(product.defaultRate),
+                    })}
+                  </Text>
+                )}
+              </Stack>
+              <Tooltip content={t.common.close}>
+                <IconButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t.common.close}
+                  disabled={isBusy}
+                  onClick={() => handleDialogOpenChange(false)}
+                >
+                  <X size={18} />
+                </IconButton>
+              </Tooltip>
+            </Dialog.Header>
+
+            <Dialog.Body px="6" py="6">
+              {product && (
+                <ProductPackUnitsPanel
+                  key={product.id}
+                  product={product}
+                  onBusyChange={setIsBusy}
+                />
+              )}
+            </Dialog.Body>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
   );
 }

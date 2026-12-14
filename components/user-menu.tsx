@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import NextLink from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Avatar,
   Button,
@@ -18,6 +17,7 @@ import { signOutUser } from "@/server/users";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { toaster } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export interface DashboardUser {
   name: string;
@@ -36,7 +36,6 @@ export function UserMenu({
   placement?: "top-start" | "bottom-end" | "right-end";
   showDetails?: boolean;
 }) {
-  const router = useRouter();
   const { t } = useLanguage();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false);
@@ -56,26 +55,25 @@ export function UserMenu({
     }
 
     toaster.create({
-      title: result.message,
+      title: t.userMenu.signedOutToast,
       type: "success",
     });
     setIsSignOutConfirmOpen(false);
     onNavigate?.();
-    router.push("/login");
-    router.refresh();
+    window.location.replace("/login");
   }
 
   const triggerInteractionStyles = {
-    _hover: { bg: { _light: "gray.800", _dark: "gray.100" } },
-    _expanded: { bg: { _light: "gray.800", _dark: "gray.100" } },
-    _active: { bg: { _light: "gray.800", _dark: "gray.100" } },
+    _hover: { bg: { _light: "gray.800", _dark: "gray.800" } },
+    _expanded: { bg: { _light: "gray.800", _dark: "gray.800" } },
+    _active: { bg: { _light: "gray.800", _dark: "gray.800" } },
   };
 
   const avatar = (
     <Avatar.Root
       size="md"
-      bg={{ _light: "gray.700", _dark: "gray.200" }}
-      color={{ _light: "gray.50", _dark: "gray.900" }}
+      bg={{ _light: "gray.700", _dark: "gray.800" }}
+      color={{ _light: "gray.50", _dark: "gray.100" }}
     >
       {user.image && <Avatar.Image src={user.image} alt={user.name} />}
       <Avatar.Fallback name={user.name} />
@@ -85,49 +83,55 @@ export function UserMenu({
   return (
     <>
       <Menu.Root positioning={{ placement }}>
-      <Menu.Trigger asChild>
-        {showDetails ? (
-          <Button
-            type="button"
-            variant="ghost"
-            w="full"
-            h="auto"
-            py="2"
-            px="2"
-            justifyContent="space-between"
-            color="inherit"
-            {...triggerInteractionStyles}
-          >
-            <HStack gap="3" minW="0" flex="1">
+      <Tooltip
+        content={t.userMenu.openAccountMenu}
+        positioning={{ placement: "right" }}
+        disabled={showDetails}
+      >
+        <Menu.Trigger asChild>
+          {showDetails ? (
+            <Button
+              type="button"
+              variant="ghost"
+              w="full"
+              h="auto"
+              py="2"
+              px="2"
+              justifyContent="space-between"
+              color="inherit"
+              {...triggerInteractionStyles}
+            >
+              <HStack gap="3" minW="0" flex="1">
+                {avatar}
+                <Stack gap="0" minW="0" textAlign="left">
+                  <Text fontSize="md" fontWeight="medium" truncate>
+                    {user.name}
+                  </Text>
+                  <Text
+                    fontSize="sm"
+                    color={{ _light: "gray.400", _dark: "gray.400" }}
+                    truncate
+                  >
+                    {user.email}
+                  </Text>
+                </Stack>
+              </HStack>
+              <ChevronsUpDown size={14} />
+            </Button>
+          ) : (
+            <IconButton
+              aria-label={t.userMenu.openAccountMenu}
+              variant="ghost"
+              rounded="full"
+              size="sm"
+              color="inherit"
+              {...triggerInteractionStyles}
+            >
               {avatar}
-              <Stack gap="0" minW="0" textAlign="left">
-                <Text fontSize="md" fontWeight="medium" truncate>
-                  {user.name}
-                </Text>
-                <Text
-                  fontSize="sm"
-                  color={{ _light: "gray.400", _dark: "gray.600" }}
-                  truncate
-                >
-                  {user.email}
-                </Text>
-              </Stack>
-            </HStack>
-            <ChevronsUpDown size={14} />
-          </Button>
-        ) : (
-          <IconButton
-            aria-label={t.userMenu.openAccountMenu}
-            variant="ghost"
-            rounded="full"
-            size="sm"
-            color="inherit"
-            {...triggerInteractionStyles}
-          >
-            {avatar}
-          </IconButton>
-        )}
-      </Menu.Trigger>
+            </IconButton>
+          )}
+        </Menu.Trigger>
+      </Tooltip>
       <Portal>
         <Menu.Positioner>
           <Menu.Content
@@ -160,7 +164,10 @@ export function UserMenu({
               px="3"
               _highlighted={{ bg: { _light: "red.50", _dark: "red.950" } }}
               disabled={isSigningOut}
-              onClick={() => setIsSignOutConfirmOpen(true)}
+              onClick={() => {
+                onNavigate?.();
+                setIsSignOutConfirmOpen(true);
+              }}
             >
               <LogOut size={16} />
               {t.userMenu.signOut}
