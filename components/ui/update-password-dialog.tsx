@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   Alert,
   Button,
+  chakra,
   Dialog,
   Field,
   IconButton,
@@ -169,12 +170,20 @@ function UpdatePasswordDialogBody({
         </Tooltip>
       </Dialog.Header>
 
-      <form onSubmit={handleSubmit(onRequestPasswordUpdate)} noValidate>
+      <chakra.form
+        display="flex"
+        flexDirection="column"
+        flex="1 1 auto"
+        minH="0"
+        onSubmit={handleSubmit(onRequestPasswordUpdate)}
+        noValidate
+      >
         <Dialog.Body px="6" py="6">
           <Stack gap="5">
-            <Field.Root invalid={!!errors.password}>
+            <Field.Root required invalid={!!errors.password}>
               <Field.Label textStyle="md">
                 {t.profile.newPasswordLabel}
+                <Field.RequiredIndicator />
               </Field.Label>
               <PasswordInput
                 size="lg"
@@ -188,9 +197,10 @@ function UpdatePasswordDialogBody({
               <PasswordStrength password={watchedPassword ?? ""} />
             </Field.Root>
 
-            <Field.Root invalid={!!errors.confirmPassword}>
+            <Field.Root required invalid={!!errors.confirmPassword}>
               <Field.Label textStyle="md">
                 {t.profile.confirmPasswordLabel}
+                <Field.RequiredIndicator />
               </Field.Label>
               <PasswordInput
                 size="lg"
@@ -218,6 +228,7 @@ function UpdatePasswordDialogBody({
           borderTopWidth="1px"
           justifyContent="flex-end"
           gap="3"
+          flexShrink={0}
         >
           <Button
             type="button"
@@ -232,7 +243,7 @@ function UpdatePasswordDialogBody({
             {t.profile.updatePasswordButton}
           </Button>
         </Dialog.Footer>
-      </form>
+      </chakra.form>
     </>
   );
 }

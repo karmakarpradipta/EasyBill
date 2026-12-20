@@ -49,18 +49,3 @@ export function registerPdfFonts(): void {
 
   fontsRegistered = true;
 }
-
-/**
- * `@react-pdf/renderer` only embeds PNG and JPEG images; omit legacy WebP or
- * unrecognized data URLs safely instead of failing PDF generation.
- */
-export function getSafePdfLogoData(logoData: string | null | undefined): string | null {
-  if (!logoData) return null;
-  if (
-    logoData.startsWith("data:image/png;base64,") ||
-    logoData.startsWith("data:image/jpeg;base64,")
-  ) {
-    return logoData;
-  }
-  return null;
-}

@@ -1,19 +1,43 @@
 "use server";
 
 import { revalidatePath, updateTag } from "next/cache";
+import Decimal from "decimal.js";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { productPackUnits, products, units } from "@/db/schema";
-import { getPgErrorCode } from "@/lib/db-errors";
-import { parseDecimalInput } from "@/lib/money";
+import { DomainValidationError, getPgErrorCode } from "@/lib/db-errors";
+import {
+  calculatePackRate,
+  MAX_MONEY_AMOUNT,
+  parseDecimalInput,
+} from "@/lib/money";
 import { getSession } from "@/lib/session";
+import { MAX_NUMERIC_INPUT_LENGTH, normalizeOptionalText } from "@/lib/validation";
 
 type ActionResult = { success: true } | { success: false; message: string };
 
-function normalizeOptionalText(value?: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
+type UpdateProductRateResult =
+  | {
+      success: true;
+      defaultRate: string;
+      updatedPackCount: number;
+      updatedPacks: Array<{ id: string; rate: string }>;
+    }
+  | { success: false; message: string };
+
+class PackRateOverflowError extends Error {
+  constructor() {
+    super(
+      "Updated rate causes one or more pack unit rates to exceed the maximum allowed amount.",
+    );
+  }
+}
+
+class ProductNotFoundError extends Error {
+  constructor() {
+    super("Product not found.");
+  }
 }
 
 const productFieldsSchema = z.object({
@@ -29,11 +53,16 @@ const productFieldsSchema = z.object({
     .optional()
     .nullable(),
   baseUnitId: z.string().uuid("Please select a base unit."),
-  defaultRate: z.string().trim(),
+  defaultRate: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
 });
 
 const updateProductSchema = productFieldsSchema.extend({
   id: z.string().uuid("Invalid product ID."),
+});
+
+const updateProductRateSchema = z.object({
+  id: z.string().uuid("Invalid product ID."),
+  defaultRate: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
 });
 
 const idSchema = z.object({
@@ -53,8 +82,8 @@ const packUnitFieldsSchema = z.object({
     .max(150, "Bengali name must be 150 characters or fewer.")
     .optional()
     .nullable(),
-  quantityInBase: z.string().trim(),
-  rate: z.string().trim(),
+  quantityInBase: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
+  rate: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
 });
 
 const updatePackUnitSchema = packUnitFieldsSchema.extend({
@@ -66,12 +95,53 @@ function revalidateProductPaths(productId?: string) {
   updateTag("dashboard-overview");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/rates");
   if (productId) {
     revalidatePath(`/dashboard/products/${productId}`);
   }
   revalidatePath("/dashboard/units");
   revalidatePath("/dashboard/bills", "layout");
   revalidatePath("/dashboard/trash");
+}
+
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function recalculatePackRatesForProduct(
+  tx: DbTransaction,
+  productId: string,
+  newBaseRate: string,
+): Promise<Array<{ id: string; rate: string }>> {
+  const activePacks = await tx
+    .select({
+      id: productPackUnits.id,
+      quantityInBase: productPackUnits.quantityInBase,
+    })
+    .from(productPackUnits)
+    .where(
+      and(
+        eq(productPackUnits.productId, productId),
+        eq(productPackUnits.isSoftDeleted, false),
+      ),
+    );
+
+  if (activePacks.length === 0) {
+    return [];
+  }
+
+  const updatedPacks: Array<{ id: string; rate: string }> = [];
+  for (const pack of activePacks) {
+    const recalculated = calculatePackRate(pack.quantityInBase, newBaseRate);
+    if (!recalculated || new Decimal(recalculated).gt(MAX_MONEY_AMOUNT)) {
+      throw new PackRateOverflowError();
+    }
+    await tx
+      .update(productPackUnits)
+      .set({ rate: recalculated })
+      .where(eq(productPackUnits.id, pack.id));
+    updatedPacks.push({ id: pack.id, rate: recalculated });
+  }
+
+  return updatedPacks;
 }
 
 export async function createProduct(input: {
@@ -103,35 +173,42 @@ export async function createProduct(input: {
     };
   }
 
-  const [baseUnit] = await db
-    .select({
-      id: units.id,
-      isSoftDeleted: units.isSoftDeleted,
-    })
-    .from(units)
-    .where(eq(units.id, parsed.data.baseUnitId))
-    .limit(1);
-
-  if (!baseUnit || baseUnit.isSoftDeleted) {
-    return { success: false, message: "Selected base unit was not found." };
-  }
-
   try {
-    await db.insert(products).values({
-      name: parsed.data.name,
-      nameBn: normalizeOptionalText(parsed.data.nameBn),
-      baseUnitId: parsed.data.baseUnitId,
-      defaultRate: normalizedRate,
+    await db.transaction(async (tx) => {
+      const [baseUnit] = await tx
+        .select({
+          id: units.id,
+          isSoftDeleted: units.isSoftDeleted,
+        })
+        .from(units)
+        .where(eq(units.id, parsed.data.baseUnitId))
+        .for("share")
+        .limit(1);
+
+      if (!baseUnit || baseUnit.isSoftDeleted) {
+        throw new DomainValidationError("Selected base unit was not found.");
+      }
+
+      await tx.insert(products).values({
+        name: parsed.data.name,
+        nameBn: normalizeOptionalText(parsed.data.nameBn),
+        baseUnitId: parsed.data.baseUnitId,
+        defaultRate: normalizedRate,
+      });
     });
     revalidateProductPaths();
     return { success: true };
   } catch (error) {
+    if (error instanceof DomainValidationError) {
+      return { success: false, message: error.message };
+    }
     if (getPgErrorCode(error) === "23505") {
       return {
         success: false,
         message: "A product with this name already exists.",
       };
     }
+    console.error("[products] Failed to create product:", error);
     return { success: false, message: "Could not create product." };
   }
 }
@@ -166,74 +243,177 @@ export async function updateProduct(input: {
     };
   }
 
-  const [baseUnit] = await db
-    .select({
-      id: units.id,
-      isSoftDeleted: units.isSoftDeleted,
-      allowDecimal: units.allowDecimal,
-    })
-    .from(units)
-    .where(eq(units.id, parsed.data.baseUnitId))
-    .limit(1);
-
-  if (!baseUnit || baseUnit.isSoftDeleted) {
-    return { success: false, message: "Selected base unit was not found." };
-  }
-
-  if (!baseUnit.allowDecimal) {
-    const packRows = await db
-      .select({ quantityInBase: productPackUnits.quantityInBase })
-      .from(productPackUnits)
-      .where(
-        and(
-          eq(productPackUnits.productId, parsed.data.id),
-          eq(productPackUnits.isSoftDeleted, false),
-        ),
-      );
-    const hasFractionalPack = packRows.some(
-      (pack) => !parseDecimalInput(pack.quantityInBase, {
-        scale: 0,
-        maxIntegerDigits: 11,
-        allowZero: false,
-      }),
-    );
-    if (hasFractionalPack) {
-      return {
-        success: false,
-        message:
-          "Cannot switch to a whole-number unit while fractional pack quantities exist.",
-      };
-    }
-  }
-
   try {
-    const updated = await db
-      .update(products)
-      .set({
-        name: parsed.data.name,
-        nameBn: normalizeOptionalText(parsed.data.nameBn),
-        baseUnitId: parsed.data.baseUnitId,
-        defaultRate: normalizedRate,
-      })
-      .where(
-        and(eq(products.id, parsed.data.id), eq(products.isSoftDeleted, false)),
-      )
-      .returning({ id: products.id });
+    await db.transaction(async (tx) => {
+      const [baseUnit] = await tx
+        .select({
+          id: units.id,
+          isSoftDeleted: units.isSoftDeleted,
+          allowDecimal: units.allowDecimal,
+        })
+        .from(units)
+        .where(eq(units.id, parsed.data.baseUnitId))
+        .for("share")
+        .limit(1);
 
-    if (updated.length === 0) {
-      return { success: false, message: "Product not found." };
-    }
+      if (!baseUnit || baseUnit.isSoftDeleted) {
+        throw new DomainValidationError("Selected base unit was not found.");
+      }
+
+      const [existing] = await tx
+        .select({
+          id: products.id,
+          defaultRate: products.defaultRate,
+        })
+        .from(products)
+        .where(
+          and(eq(products.id, parsed.data.id), eq(products.isSoftDeleted, false)),
+        )
+        .for("update")
+        .limit(1);
+
+      if (!existing) {
+        throw new ProductNotFoundError();
+      }
+
+      if (!baseUnit.allowDecimal) {
+        const packRows = await tx
+          .select({ quantityInBase: productPackUnits.quantityInBase })
+          .from(productPackUnits)
+          .where(
+            and(
+              eq(productPackUnits.productId, parsed.data.id),
+              eq(productPackUnits.isSoftDeleted, false),
+            ),
+          );
+        const hasFractionalPack = packRows.some(
+          (pack) =>
+            !parseDecimalInput(pack.quantityInBase, {
+              scale: 0,
+              maxIntegerDigits: 11,
+              allowZero: false,
+            }),
+        );
+        if (hasFractionalPack) {
+          throw new DomainValidationError(
+            "Cannot switch to a whole-number unit while fractional pack quantities exist.",
+          );
+        }
+      }
+
+      await tx
+        .update(products)
+        .set({
+          name: parsed.data.name,
+          nameBn: normalizeOptionalText(parsed.data.nameBn),
+          baseUnitId: parsed.data.baseUnitId,
+          defaultRate: normalizedRate,
+        })
+        .where(eq(products.id, parsed.data.id));
+
+      if (!new Decimal(existing.defaultRate).eq(normalizedRate)) {
+        await recalculatePackRatesForProduct(tx, parsed.data.id, normalizedRate);
+      }
+    });
 
     revalidateProductPaths(parsed.data.id);
     return { success: true };
   } catch (error) {
+    if (
+      error instanceof DomainValidationError ||
+      error instanceof ProductNotFoundError ||
+      error instanceof PackRateOverflowError
+    ) {
+      return { success: false, message: error.message };
+    }
     if (getPgErrorCode(error) === "23505") {
       return {
         success: false,
         message: "A product with this name already exists.",
       };
     }
+    console.error("[products] Failed to update product:", error);
     return { success: false, message: "Could not update product." };
+  }
+}
+
+export async function updateProductRate(input: {
+  id: string;
+  defaultRate: string;
+}): Promise<UpdateProductRateResult> {
+  const session = await getSession();
+  if (!session) return { success: false, message: "Unauthorized" };
+
+  const parsed = updateProductRateSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false,
+      message: parsed.error.issues[0]?.message ?? "Invalid product rate.",
+    };
+  }
+
+  const normalizedRate = parseDecimalInput(parsed.data.defaultRate, {
+    scale: 2,
+    maxIntegerDigits: 12,
+    allowZero: true,
+  });
+  if (!normalizedRate) {
+    return {
+      success: false,
+      message: "Enter a valid non-negative rate (up to 2 decimal places).",
+    };
+  }
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: products.id,
+          defaultRate: products.defaultRate,
+        })
+        .from(products)
+        .where(
+          and(eq(products.id, parsed.data.id), eq(products.isSoftDeleted, false)),
+        )
+        .limit(1);
+
+      if (!existing) {
+        throw new ProductNotFoundError();
+      }
+
+      const rateChanged = !new Decimal(existing.defaultRate).eq(normalizedRate);
+
+      await tx
+        .update(products)
+        .set({ defaultRate: normalizedRate })
+        .where(eq(products.id, parsed.data.id));
+
+      const updatedPacks = rateChanged
+        ? await recalculatePackRatesForProduct(tx, parsed.data.id, normalizedRate)
+        : [];
+
+      return {
+        defaultRate: normalizedRate,
+        updatedPackCount: updatedPacks.length,
+        updatedPacks,
+      };
+    });
+
+    revalidateProductPaths(parsed.data.id);
+    return {
+      success: true,
+      defaultRate: result.defaultRate,
+      updatedPackCount: result.updatedPackCount,
+      updatedPacks: result.updatedPacks,
+    };
+  } catch (error) {
+    if (
+      error instanceof ProductNotFoundError ||
+      error instanceof PackRateOverflowError
+    ) {
+      return { success: false, message: error.message };
+    }
+    return { success: false, message: "Could not update product rate." };
   }
 }
 

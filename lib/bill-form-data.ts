@@ -83,13 +83,14 @@ export interface BillDetail {
   billNumber: string;
   billYear: number;
   sequence: number;
-  billDate: string;
+  deliveryDate: string;
   customerId: string;
   marketId: string;
   customerName: string;
   customerNameBn: string | null;
   customerPhone: string | null;
   customerAddress: string | null;
+  customerAddressBn: string | null;
   marketName: string;
   marketNameBn: string | null;
   subtotal: string;
@@ -234,13 +235,14 @@ export async function getBillDetail(id: string): Promise<BillDetail | null> {
         billNumber: bills.billNumber,
         billYear: bills.billYear,
         sequence: bills.sequence,
-        billDate: bills.billDate,
+        deliveryDate: bills.deliveryDate,
         customerId: bills.customerId,
         marketId: bills.marketId,
         customerName: bills.customerName,
         customerNameBn: bills.customerNameBn,
         customerPhone: bills.customerPhone,
         customerAddress: bills.customerAddress,
+        customerAddressBn: bills.customerAddressBn,
         marketName: bills.marketName,
         marketNameBn: bills.marketNameBn,
         subtotal: bills.subtotal,
@@ -287,13 +289,14 @@ export async function getBillDetail(id: string): Promise<BillDetail | null> {
     billNumber: bill.billNumber,
     billYear: bill.billYear,
     sequence: bill.sequence,
-    billDate: bill.billDate,
+    deliveryDate: bill.deliveryDate,
     customerId: bill.customerId,
     marketId: bill.marketId,
     customerName: bill.customerName,
     customerNameBn: bill.customerNameBn ?? null,
     customerPhone: bill.customerPhone ?? null,
     customerAddress: bill.customerAddress ?? null,
+    customerAddressBn: bill.customerAddressBn ?? null,
     marketName: bill.marketName,
     marketNameBn: bill.marketNameBn ?? null,
     subtotal: bill.subtotal,
@@ -330,13 +333,14 @@ export async function getBillsDetailByIds(
         billNumber: bills.billNumber,
         billYear: bills.billYear,
         sequence: bills.sequence,
-        billDate: bills.billDate,
+        deliveryDate: bills.deliveryDate,
         customerId: bills.customerId,
         marketId: bills.marketId,
         customerName: bills.customerName,
         customerNameBn: bills.customerNameBn,
         customerPhone: bills.customerPhone,
         customerAddress: bills.customerAddress,
+        customerAddressBn: bills.customerAddressBn,
         marketName: bills.marketName,
         marketNameBn: bills.marketNameBn,
         subtotal: bills.subtotal,
@@ -409,13 +413,14 @@ export async function getBillsDetailByIds(
         billNumber: bill.billNumber,
         billYear: bill.billYear,
         sequence: bill.sequence,
-        billDate: bill.billDate,
+        deliveryDate: bill.deliveryDate,
         customerId: bill.customerId,
         marketId: bill.marketId,
         customerName: bill.customerName,
         customerNameBn: bill.customerNameBn ?? null,
         customerPhone: bill.customerPhone ?? null,
         customerAddress: bill.customerAddress ?? null,
+        customerAddressBn: bill.customerAddressBn ?? null,
         marketName: bill.marketName,
         marketNameBn: bill.marketNameBn ?? null,
         subtotal: bill.subtotal,

@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   Alert,
   Button,
+  chakra,
   Dialog,
   Field,
   HStack,
@@ -302,12 +303,20 @@ export function MarketsManager({
                 </Tooltip>
               </Dialog.Header>
 
-              <form onSubmit={handleSubmit(onSubmit)} noValidate>
+              <chakra.form
+                display="flex"
+                flexDirection="column"
+                flex="1 1 auto"
+                minH="0"
+                onSubmit={handleSubmit(onSubmit)}
+                noValidate
+              >
                 <Dialog.Body px="6" py="6">
                   <Stack gap="5">
-                    <Field.Root invalid={!!errors.name}>
+                    <Field.Root required invalid={!!errors.name}>
                       <Field.Label textStyle="md">
                         {t.markets.nameLabel}
+                        <Field.RequiredIndicator />
                       </Field.Label>
                       <Input
                         size="lg"
@@ -330,9 +339,6 @@ export function MarketsManager({
                         placeholder={t.common.nameBnPlaceholder}
                         {...register("nameBn")}
                       />
-                      <Field.HelperText textStyle="xs">
-                        {t.common.nameBnHelper}
-                      </Field.HelperText>
                       <Field.ErrorText textStyle="sm">
                         {errors.nameBn?.message}
                       </Field.ErrorText>
@@ -353,6 +359,7 @@ export function MarketsManager({
                   borderTopWidth="1px"
                   justifyContent="flex-end"
                   gap="3"
+                  flexShrink={0}
                 >
                   <Button
                     type="button"
@@ -367,7 +374,7 @@ export function MarketsManager({
                     {editingMarket ? t.common.save : t.markets.createButton}
                   </Button>
                 </Dialog.Footer>
-              </form>
+              </chakra.form>
             </Dialog.Content>
           </Dialog.Positioner>
         </Portal>

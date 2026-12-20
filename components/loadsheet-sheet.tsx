@@ -9,15 +9,14 @@ const ROW_BORDER_COLOR = { _light: "#000000", _dark: "gray.800" };
 const SHEET_BG = { _light: "white", _dark: "gray.900" };
 const SHEET_TEXT = { _light: "#000000", _dark: "gray.100" };
 
-const COL_SL_W = "6%";
-const COL_PRODUCT_W = "32%";
-const COL_BREAKDOWN_W = "38%";
-const COL_BILLS_W = "9%";
-const COL_AMOUNT_W = "15%";
+const COL_SL_W = "8%";
+const COL_PRODUCT_W = "38%";
+const COL_BREAKDOWN_W = "44%";
+const COL_BILLS_W = "10%";
 
 /**
  * Paper-styled React view of the A4 Delivery Loadsheet matching `LoadsheetPdfDocument`
- * 1:1 with a single continuous outer frame, 5-column breakdown grid, and totals.
+ * 1:1 with a single continuous outer frame and 4-column quantity breakdown grid.
  * Adapts smoothly to dark mode on screen while generated PDFs remain black-on-white.
  */
 export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
@@ -82,7 +81,7 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               {copy.loadsheet.dateLabel}:
             </Text>
             <Text fontSize="13px" fontWeight="600" color={SHEET_TEXT} textAlign="right">
-              {model.formattedDates}
+              {model.formattedDate}
             </Text>
           </Flex>
           <Flex justify="space-between" gap="3" align="flex-start">
@@ -93,16 +92,6 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               {model.marketLabelText}
             </Text>
           </Flex>
-          {model.selectedBillsSummary && (
-            <Flex justify="space-between" gap="3" align="flex-start">
-              <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT} flexShrink={0}>
-                {copy.loadsheet.selectedBillsLabel}:
-              </Text>
-              <Text fontSize="12.5px" color={SHEET_TEXT} textAlign="right">
-                {model.selectedBillsSummary}
-              </Text>
-            </Flex>
-          )}
         </Stack>
 
         <Stack w={{ base: "full", sm: "44%" }} px="3.5" py="2.5" gap="1.5">
@@ -122,18 +111,10 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               {model.uniqueItemsCount}
             </Text>
           </Flex>
-          <Flex justify="space-between" gap="3" align="baseline">
-            <Text fontSize="13px" fontWeight="700" color={SHEET_TEXT}>
-              {copy.loadsheet.totalAmountLabel}:
-            </Text>
-            <Text fontSize="13.5px" fontWeight="700" color={SHEET_TEXT}>
-              {model.totalBillAmountFormatted}
-            </Text>
-          </Flex>
         </Stack>
       </Flex>
 
-      {/* 5-Column Calculation Table */}
+      {/* 4-Column Breakdown Table */}
       <Box overflowX="auto">
         <Box minW="620px">
           {/* Table Header */}
@@ -176,32 +157,14 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
             >
               {copy.loadsheet.colPackBreakdown}
             </Box>
-            <Box
-              w={COL_BILLS_W}
-              px="2"
-              py="2"
-              borderRightWidth="1px"
-              borderRightStyle="solid"
-              borderColor={INNER_BORDER_COLOR}
-              textAlign="center"
-            >
+            <Box w={COL_BILLS_W} px="2" py="2" textAlign="center">
               {copy.loadsheet.colBillCount}
-            </Box>
-            <Box w={COL_AMOUNT_W} px="2.5" py="2" textAlign="right">
-              {copy.loadsheet.colAmountInr}
             </Box>
           </Flex>
 
           {/* Table Rows */}
           {model.rows.length === 0 ? (
-            <Box
-              px="4"
-              py="6"
-              textAlign="center"
-              borderBottomWidth="1px"
-              borderBottomStyle="solid"
-              borderColor={INNER_BORDER_COLOR}
-            >
+            <Box px="4" py="6" textAlign="center">
               <Text fontSize="13px" color={SHEET_TEXT}>
                 {copy.loadsheet.emptyForFilter}
               </Text>
@@ -212,9 +175,9 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
               return (
                 <Flex
                   key={row.productId}
-                  borderBottomWidth={isLast ? "1px" : "0.5px"}
+                  borderBottomWidth={isLast ? "0" : "0.5px"}
                   borderBottomStyle="solid"
-                  borderColor={isLast ? INNER_BORDER_COLOR : ROW_BORDER_COLOR}
+                  borderColor={ROW_BORDER_COLOR}
                   fontSize="13px"
                   color={SHEET_TEXT}
                   align="stretch"
@@ -260,73 +223,18 @@ export function LoadsheetSheet({ model }: { model: LoadsheetModel }) {
                     w={COL_BILLS_W}
                     px="2"
                     py="2"
-                    borderRightWidth="1px"
-                    borderRightStyle="solid"
-                    borderColor={INNER_BORDER_COLOR}
                     justify="center"
                     align="center"
                     color={SHEET_TEXT}
                   >
                     {row.billCount}
                   </Flex>
-                  <Flex
-                    w={COL_AMOUNT_W}
-                    px="2.5"
-                    py="2"
-                    justify="flex-end"
-                    align="center"
-                    fontWeight="600"
-                  >
-                    {row.amountFormatted}
-                  </Flex>
                 </Flex>
               );
             })
           )}
-
-          {/* Grand Total Row */}
-          <Flex
-            borderBottomWidth="1px"
-            borderBottomStyle="solid"
-            borderColor={INNER_BORDER_COLOR}
-            fontWeight="700"
-            fontSize="14px"
-            color={SHEET_TEXT}
-          >
-            <Box
-              w="85%"
-              px="2.5"
-              py="2"
-              borderRightWidth="1px"
-              borderRightStyle="solid"
-              borderColor={INNER_BORDER_COLOR}
-              textAlign="right"
-            >
-              {copy.loadsheet.grandTotalLabel}
-            </Box>
-            <Box w={COL_AMOUNT_W} px="2.5" py="2" textAlign="right">
-              {model.totalBillAmountFormatted}
-            </Box>
-          </Flex>
         </Box>
       </Box>
-
-      {/* Amount in Words */}
-      <Flex
-        wrap="wrap"
-        gap="1.5"
-        px="3.5"
-        py="2.5"
-        fontSize="13px"
-        color={SHEET_TEXT}
-      >
-        <Text fontWeight="700" color={SHEET_TEXT}>
-          {copy.bills.amountInWordsLabel}
-        </Text>
-        <Text fontWeight="700" color={SHEET_TEXT}>
-          {model.amountInWords}
-        </Text>
-      </Flex>
     </Box>
   );
 }

@@ -27,7 +27,9 @@ function isSameOriginMutation(request: Request): boolean {
   }
 
   const origin = request.headers.get("origin");
-  if (!origin) return true;
+  if (!origin) {
+    return secFetchSite === "same-origin";
+  }
 
   try {
     const requestOrigin = new URL(request.url).origin;
@@ -83,6 +85,11 @@ export async function POST(request: Request) {
         { status: 413 },
       );
     }
+  } else {
+    return NextResponse.json(
+      { error: "Content-Length header is required." },
+      { status: 411 },
+    );
   }
 
   let formData: FormData;

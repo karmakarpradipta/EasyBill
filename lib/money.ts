@@ -6,7 +6,7 @@ const integerFormatter = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 0,
 });
 
-const MAX_MONEY_AMOUNT = new Decimal("999999999999.99");
+export const MAX_MONEY_AMOUNT = new Decimal("999999999999.99");
 
 /**
  * Formats a numeric currency string/number as Indian Rupees (`₹1,250.00`)
@@ -255,7 +255,12 @@ export function calculatePackBreakdown(
   packs: PackBreakdownInput[],
   baseUnitLabel: string,
 ): PackBreakdownPart[] {
-  let remaining = new Decimal(totalBaseQty || "0");
+  let remaining: Decimal;
+  try {
+    remaining = new Decimal(totalBaseQty || "0");
+  } catch {
+    return [];
+  }
   if (!remaining.isFinite() || remaining.lte(0)) {
     return [];
   }

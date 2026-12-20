@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     rawParams[key] = value;
   });
 
-  const { q, fromDate, toDate, marketId } = parseBillsFilterParams(rawParams);
+  const { q, deliveryDate, marketId } = parseBillsFilterParams(rawParams);
   const trashedParam = url.searchParams.get("trashed");
   const trashed = trashedParam === "1" || trashedParam === "true";
   const cursor = url.searchParams.get("cursor");
@@ -34,8 +34,7 @@ export async function GET(request: Request) {
   try {
     const result = await queryBillsPage({
       q,
-      fromDate,
-      toDate,
+      deliveryDate,
       marketId,
       trashed,
       cursor,

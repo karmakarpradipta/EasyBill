@@ -231,7 +231,7 @@ function CashMemoSheetPage({
                 {copy.bills.dateLabel}
               </Text>
               <Text fontSize="8.2pt" color={SHEET_TEXT} textAlign="right">
-                {model.formattedBillDate}
+                {model.formattedDeliveryDate}
               </Text>
             </Flex>
             <Flex justify="space-between" align="flex-start" gap="6pt">

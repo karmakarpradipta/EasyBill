@@ -92,12 +92,16 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
-export const rateLimit = pgTable("rate_limit", {
-  id: text("id").primaryKey(),
-  key: text("key").notNull().unique(),
-  count: integer("count").notNull(),
-  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-});
+export const rateLimit = pgTable(
+  "rate_limit",
+  {
+    id: text("id").primaryKey(),
+    key: text("key").notNull().unique(),
+    count: integer("count").notNull(),
+    lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+  },
+  (table) => [index("rate_limit_last_request_idx").on(table.lastRequest)],
+);
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
@@ -172,11 +176,8 @@ export const businessProfile = pgTable(
     addressBn: text("address_bn"),
     phone: text("phone"),
     email: text("email"),
-    // Logo is stored in the DB as a data URL (no object storage). Keep it small, resize on upload.
-    logoData: text("logo_data"),
-    logoMimeType: text("logo_mime_type"),
 
-    // Bill numbering. Final number = prefix + year + sequence, e.g. INV20261001
+    // Bill numbering. Final number = PREFIX-FY-SEQUENCE, e.g. INV-2627-00001
     billPrefix: text("bill_prefix").default("INV").notNull(),
 
     // Printed/PDF bill label language (dashboard UI language lives per-user on user.language)
@@ -222,6 +223,11 @@ export const units = pgTable(
     index("units_trash_sort_idx")
       .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("units_deleted_by_parent_idx")
+      .on(table.deletedByParentId)
+      .where(
+        sql`${table.isSoftDeleted} = true AND ${table.deletedByParentId} IS NOT NULL`,
+      ),
     index("units_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   ],
 );
@@ -261,6 +267,11 @@ export const products = pgTable(
     index("products_trash_sort_idx")
       .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("products_deleted_by_parent_idx")
+      .on(table.deletedByParentId)
+      .where(
+        sql`${table.isSoftDeleted} = true AND ${table.deletedByParentId} IS NOT NULL`,
+      ),
     index("products_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
     check("products_rate_non_negative", sql`${table.defaultRate} >= 0`),
   ],
@@ -323,6 +334,11 @@ export const markets = pgTable(
     index("markets_trash_sort_idx")
       .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("markets_deleted_by_parent_idx")
+      .on(table.deletedByParentId)
+      .where(
+        sql`${table.isSoftDeleted} = true AND ${table.deletedByParentId} IS NOT NULL`,
+      ),
     index("markets_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   ],
 );
@@ -339,6 +355,7 @@ export const customers = pgTable(
     phone: text("phone"),
     email: text("email"),
     address: text("address"), // single free-text box
+    addressBn: text("address_bn"),
     ...softDeleteFields,
     ...timestamps,
   },
@@ -360,6 +377,11 @@ export const customers = pgTable(
     index("customers_trash_sort_idx")
       .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("customers_deleted_by_parent_idx")
+      .on(table.deletedByParentId)
+      .where(
+        sql`${table.isSoftDeleted} = true AND ${table.deletedByParentId} IS NOT NULL`,
+      ),
     index("customers_name_trgm_idx").using(
       "gin",
       table.name.op("gin_trgm_ops"),
@@ -368,18 +390,28 @@ export const customers = pgTable(
 );
 
 /* -------------------------------------------------------------------------- */
-/* Bill number counter (restarts every year)                                  */
+/* Bill number counter (restarts every Indian Financial Year: April–March)    */
 /* -------------------------------------------------------------------------- */
 
-// One row per year. Increment atomically inside the bill-creation transaction:
-//   INSERT INTO bill_counters (year) VALUES (2026)
+// One row per financial year start (e.g. 2026 for Apr 2026 – Mar 2027).
+// Increment atomically inside the bill-creation transaction:
+//   INSERT INTO bill_counters (year, last_number) VALUES (2026, 1)
 //   ON CONFLICT (year) DO UPDATE SET last_number = bill_counters.last_number + 1
 //   RETURNING last_number;
-// Starts at 1000 so the first bill of the year is 1001 (INV20261001).
-export const billCounters = pgTable("bill_counters", {
-  year: integer("year").primaryKey(),
-  lastNumber: integer("last_number").default(1000).notNull(),
-});
+// Defaults to 0 so the first bill of the financial year is 1 (INV-2627-00001).
+export const billCounters = pgTable(
+  "bill_counters",
+  {
+    year: integer("year").primaryKey(),
+    lastNumber: integer("last_number").default(0).notNull(),
+  },
+  (table) => [
+    check(
+      "bill_counters_last_number_non_negative",
+      sql`${table.lastNumber} >= 0`,
+    ),
+  ],
+);
 
 /* -------------------------------------------------------------------------- */
 /* Bills                                                                      */
@@ -392,10 +424,11 @@ export const bills = pgTable(
 
     // Numbering. billNumber is stored as text so a later prefix change never alters old bills.
     billNumber: text("bill_number").notNull().unique(),
+    // Indian Financial Year start year (e.g. 2026 for Apr 2026 – Mar 2027)
     billYear: integer("bill_year").notNull(),
     sequence: integer("sequence").notNull(),
 
-    billDate: date("bill_date", { mode: "string" }).notNull(),
+    deliveryDate: date("delivery_date", { mode: "string" }).notNull(),
 
     customerId: uuid("customer_id")
       .notNull()
@@ -409,6 +442,7 @@ export const bills = pgTable(
     customerNameBn: text("customer_name_bn"),
     customerPhone: text("customer_phone"),
     customerAddress: text("customer_address"),
+    customerAddressBn: text("customer_address_bn"),
     marketName: text("market_name").notNull(),
     marketNameBn: text("market_name_bn"),
 
@@ -429,18 +463,21 @@ export const bills = pgTable(
       table.billYear,
       table.sequence,
     ),
-    index("bills_date_idx").on(table.billDate),
+    index("bills_delivery_date_idx").on(table.deliveryDate),
     index("bills_customer_idx").on(table.customerId),
     index("bills_customer_active_idx")
       .on(table.customerId)
       .where(sql`${table.isSoftDeleted} = false`),
-    index("bills_market_date_idx").on(table.marketId, table.billDate),
+    index("bills_market_delivery_date_idx").on(
+      table.marketId,
+      table.deliveryDate,
+    ),
     index("bills_market_active_idx")
-      .on(table.marketId, table.billDate)
+      .on(table.marketId, table.deliveryDate)
       .where(sql`${table.isSoftDeleted} = false`),
     // Fast listing of live bills only
-    index("bills_active_date_idx")
-      .on(table.billDate, table.createdAt, table.id)
+    index("bills_active_delivery_date_idx")
+      .on(table.deliveryDate, table.createdAt, table.id)
       .where(sql`${table.isSoftDeleted} = false`),
     // Fast listing of trashed bills only
     index("bills_trash_deleted_idx")
@@ -449,6 +486,11 @@ export const bills = pgTable(
     index("bills_trash_sort_idx")
       .on(sql`coalesce(${table.deletedAt}, ${table.createdAt})`, table.id)
       .where(sql`${table.isSoftDeleted} = true`),
+    index("bills_deleted_by_parent_idx")
+      .on(table.deletedByParentId)
+      .where(
+        sql`${table.isSoftDeleted} = true AND ${table.deletedByParentId} IS NOT NULL`,
+      ),
     index("bills_number_trgm_idx").using(
       "gin",
       table.billNumber.op("gin_trgm_ops"),

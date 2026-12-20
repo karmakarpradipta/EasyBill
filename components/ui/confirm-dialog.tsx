@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { Button, Dialog, Portal, Text } from "@chakra-ui/react";
 
 export function ConfirmDialog({
@@ -23,9 +24,13 @@ export function ConfirmDialog({
   loading: boolean;
   onConfirm: () => void;
 }) {
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+
   return (
     <Dialog.Root
+      role="alertdialog"
       open={open}
+      initialFocusEl={() => cancelRef.current}
       onOpenChange={(details) => {
         if (!loading) {
           onOpenChange(details.open);
@@ -53,6 +58,7 @@ export function ConfirmDialog({
             </Dialog.Body>
             <Dialog.Footer px="6" py="4" gap="3" justifyContent="flex-end">
               <Button
+                ref={cancelRef}
                 type="button"
                 variant="outline"
                 size="md"

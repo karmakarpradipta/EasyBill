@@ -12,7 +12,7 @@ import {
   Table,
   Text,
 } from "@chakra-ui/react";
-import { Package, SearchX, SquarePen, Trash2 } from "lucide-react";
+import { IndianRupee, Package, SearchX, SquarePen, Trash2 } from "lucide-react";
 import { deleteProduct } from "@/server/products";
 import { formatMessage, getLocalizedName } from "@/lib/i18n";
 import type { ProductRow, UnitOption } from "@/lib/master-lists-query";
@@ -130,6 +130,14 @@ export function ProductsManager({
         searchPlaceholder={t.products.searchPlaceholder}
         createLabel={t.common.create}
         onCreate={openCreateModal}
+        rightActions={
+          <Button asChild variant="outline" size="lg">
+            <NextLink href="/dashboard/rates">
+              <IndianRupee size={18} />
+              {t.nav.dailyRates}
+            </NextLink>
+          </Button>
+        }
       />
 
       <Stack gap="4">

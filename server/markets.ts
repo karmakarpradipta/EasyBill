@@ -7,6 +7,7 @@ import { db } from "@/db/drizzle";
 import { bills, customers, markets } from "@/db/schema";
 import { getPgErrorCode } from "@/lib/db-errors";
 import { getSession } from "@/lib/session";
+import { normalizeOptionalText } from "@/lib/validation";
 
 const marketFieldsSchema = z.object({
   name: z
@@ -22,11 +23,6 @@ const marketFieldsSchema = z.object({
     .nullable(),
 });
 
-function normalizeOptionalText(value?: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 const updateMarketSchema = marketFieldsSchema.extend({
   id: z.string().uuid("Invalid market ID."),
 });
@@ -41,9 +37,7 @@ function revalidateMarketPaths() {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/markets");
   revalidatePath("/dashboard/customers");
-  revalidatePath("/dashboard/bills");
-  revalidatePath("/dashboard/bills/new");
-  revalidatePath("/dashboard/bills/loadsheet");
+  revalidatePath("/dashboard/bills", "layout");
   revalidatePath("/dashboard/trash");
 }
 
@@ -78,6 +72,7 @@ export async function createMarket(input: {
         message: "A market with this name already exists.",
       };
     }
+    console.error("[markets] Failed to create market:", error);
     return { success: false, message: "Could not create market." };
   }
 }

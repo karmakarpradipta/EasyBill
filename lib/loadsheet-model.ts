@@ -2,17 +2,12 @@ import { resolveBusinessProfileText } from "@/lib/business-profile-shared";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
 import {
   formatDate,
-  formatMessage,
   getLocalizedName,
   getMessages,
   type Language,
   type Messages,
 } from "@/lib/i18n";
-import {
-  calculatePackBreakdown,
-  formatInr,
-  formatInrInWords,
-} from "@/lib/money";
+import { calculatePackBreakdown } from "@/lib/money";
 
 export interface LoadsheetRowModel {
   productId: string;
@@ -20,35 +15,25 @@ export interface LoadsheetRowModel {
   productName: string;
   packBreakdown: string;
   billCount: number;
-  amountFormatted: string;
 }
 
 export interface LoadsheetModel {
   lang: Language;
   copy: Messages;
   companyName: string;
-  formattedDates: string;
+  formattedDate: string;
   marketLabelText: string;
-  selectedBillsSummary: string | null;
   activeBillsCount: number;
   uniqueItemsCount: number;
-  totalBillAmountFormatted: string;
-  amountInWords: string;
   rows: LoadsheetRowModel[];
   pdfFilename: string;
 }
 
-function formatLoadsheetDates(dates: string[], lang: Language): string {
-  if (dates.length === 0) return "—";
-  if (dates.length <= 3) {
-    return dates.map((d) => formatDate(`${d}T00:00:00Z`, lang)).join(", ");
-  }
-  const first = formatDate(`${dates[0]}T00:00:00Z`, lang);
-  const last = formatDate(`${dates[dates.length - 1]}T00:00:00Z`, lang);
-  return `${first} – ${last}`;
-}
-
-function formatLoadsheetMarkets(data: LoadsheetData, lang: Language, fallback: string): string {
+function formatLoadsheetMarkets(
+  data: LoadsheetData,
+  lang: Language,
+  fallback: string,
+): string {
   if (data.selectedMarkets.length > 0) {
     return data.selectedMarkets
       .map((market) => getLocalizedName(market.name, market.nameBn, lang))
@@ -77,39 +62,24 @@ export function buildLoadsheetModel(data: LoadsheetData): LoadsheetModel {
       lang,
     ) ?? "";
 
-  const billNumbers = data.selectedBillNumbers;
-  const maxVisibleBills = 8;
-  const selectedBillsSummary =
-    billNumbers.length === 0
-      ? null
-      : billNumbers.length <= maxVisibleBills
-        ? billNumbers.join(", ")
-        : `${billNumbers.slice(0, maxVisibleBills).join(", ")} (${formatMessage(copy.loadsheet.moreBillsSuffix, { count: billNumbers.length - maxVisibleBills })})`;
-
-  const pdfFilename =
-    data.selectedBillIds.length > 0
-      ? `loadsheet-${data.activeBillsCount}-bills.pdf`
-      : data.selectedDates.length === 1
-        ? `loadsheet-${data.selectedDates[0]}.pdf`
-        : data.selectedDates.length > 1
-          ? `loadsheet-${data.selectedDates[0]}-to-${data.selectedDates[data.selectedDates.length - 1]}.pdf`
-          : "loadsheet.pdf";
+  const pdfFilename = data.selectedDate
+    ? `loadsheet-${data.selectedDate}.pdf`
+    : "loadsheet.pdf";
 
   return {
     lang,
     copy,
     companyName,
-    formattedDates: formatLoadsheetDates(data.selectedDates, lang),
+    formattedDate: data.selectedDate
+      ? formatDate(`${data.selectedDate}T00:00:00Z`, lang)
+      : "—",
     marketLabelText: formatLoadsheetMarkets(
       data,
       lang,
       copy.loadsheet.allMarkets,
     ),
-    selectedBillsSummary,
     activeBillsCount: data.activeBillsCount,
     uniqueItemsCount: data.rows.length,
-    totalBillAmountFormatted: formatInr(data.totalBillAmount),
-    amountInWords: formatInrInWords(data.totalBillAmount, lang),
     rows: data.rows.map((row, idx) => {
       const baseUnitLabel = getLocalizedName(
         row.baseUnitName,
@@ -135,7 +105,6 @@ export function buildLoadsheetModel(data: LoadsheetData): LoadsheetModel {
         productName: getLocalizedName(row.productName, row.productNameBn, lang),
         packBreakdown,
         billCount: row.billCount,
-        amountFormatted: formatInr(row.totalAmount),
       };
     }),
     pdfFilename,

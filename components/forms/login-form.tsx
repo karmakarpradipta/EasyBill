@@ -94,8 +94,11 @@ export function LoginForm() {
       <Card.Body>
         <form onSubmit={handleSubmit(onSubmit)} noValidate>
           <Stack gap="5">
-            <Field.Root invalid={!!errors.email}>
-              <Field.Label textStyle="md">{t.auth.emailLabel}</Field.Label>
+            <Field.Root required invalid={!!errors.email}>
+              <Field.Label textStyle="md">
+                {t.auth.emailLabel}
+                <Field.RequiredIndicator />
+              </Field.Label>
               <Input
                 size="xl"
                 type="email"
@@ -107,8 +110,11 @@ export function LoginForm() {
                 {errors.email?.message}
               </Field.ErrorText>
             </Field.Root>
-            <Field.Root invalid={!!errors.password}>
-              <Field.Label textStyle="md">{t.auth.passwordLabel}</Field.Label>
+            <Field.Root required invalid={!!errors.password}>
+              <Field.Label textStyle="md">
+                {t.auth.passwordLabel}
+                <Field.RequiredIndicator />
+              </Field.Label>
               <PasswordInput
                 size="xl"
                 placeholder={t.auth.passwordPlaceholder}

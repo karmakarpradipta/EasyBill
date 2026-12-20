@@ -8,7 +8,7 @@ import {
   Text,
 } from "@chakra-ui/react";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
-import { getOrCreateBusinessProfile } from "@/lib/business-profile";
+import { getBusinessProfileSummary } from "@/lib/business-profile";
 import { getMessages } from "@/lib/i18n";
 import { requireSession } from "@/lib/session";
 import { BusinessProfileForm } from "@/components/forms/business-profile-form";
@@ -17,10 +17,8 @@ import { LanguageSelector } from "@/components/ui/language-selector";
 import { PageSection } from "@/components/ui/page-section";
 
 async function SettingsContent() {
-  const [session, profile] = await Promise.all([
-    requireSession(),
-    getOrCreateBusinessProfile(),
-  ]);
+  const session = await requireSession();
+  const profile = await getBusinessProfileSummary();
   const t = getMessages(session.user.language);
 
   return (

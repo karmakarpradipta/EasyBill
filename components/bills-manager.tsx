@@ -9,8 +9,7 @@ export function BillsManager({
   initialHasMore,
   markets,
   query,
-  fromDate,
-  toDate,
+  deliveryDate,
   selectedMarketId,
 }: {
   initialBills: BillListRow[];
@@ -18,8 +17,7 @@ export function BillsManager({
   initialHasMore: boolean;
   markets: BillFilterMarket[];
   query: string;
-  fromDate: string;
-  toDate: string;
+  deliveryDate: string;
   selectedMarketId: string;
 }) {
   return (
@@ -30,8 +28,7 @@ export function BillsManager({
       initialHasMore={initialHasMore}
       markets={markets}
       query={query}
-      fromDate={fromDate}
-      toDate={toDate}
+      deliveryDate={deliveryDate}
       selectedMarketId={selectedMarketId}
     />
   );

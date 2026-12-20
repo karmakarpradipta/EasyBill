@@ -4,6 +4,8 @@ import bn from "@/messages/bn.json";
 export type Language = "en" | "bn";
 export type Messages = typeof en;
 
+export const BENGALI_CHAR_REGEX = /[\u0980-\u09FF]/;
+
 export const LANGUAGE_COOKIE_NAME = "easybill_lang";
 
 export const LANGUAGE_OPTIONS = [
@@ -35,6 +37,23 @@ export function getLocalizedName(
     if (trimmed) return trimmed;
   }
   return name;
+}
+
+/**
+ * Returns the localized text for an optional bilingual field, falling back to
+ * whichever language is populated (or `null` when both are blank).
+ */
+export function getLocalizedOptionalText(
+  englishValue: string | null | undefined,
+  bengaliValue: string | null | undefined,
+  language?: string | null,
+): string | null {
+  const en = englishValue?.trim() || "";
+  const bn = bengaliValue?.trim() || "";
+  if (normalizeLanguage(language) === "bn") {
+    return bn || en || null;
+  }
+  return en || bn || null;
 }
 
 /**

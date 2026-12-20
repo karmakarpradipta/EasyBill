@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Box,
   ClientOnly,
   HStack,
   IconButton,
@@ -44,15 +45,17 @@ export function ThemeMenuButton() {
     <ClientOnly fallback={<Skeleton boxSize="8" />}>
       <Menu.Root onSelect={(details) => setTheme(details.value)}>
         <Tooltip content={t.settings.changeColorTheme}>
-          <Menu.Trigger asChild>
-            <IconButton
-              aria-label={t.settings.changeColorTheme}
-              variant="ghost"
-              size="sm"
-            >
-              <CurrentIcon size={16} />
-            </IconButton>
-          </Menu.Trigger>
+          <Box as="span" display="inline-flex">
+            <Menu.Trigger asChild>
+              <IconButton
+                aria-label={t.settings.changeColorTheme}
+                variant="ghost"
+                size="sm"
+              >
+                <CurrentIcon size={16} />
+              </IconButton>
+            </Menu.Trigger>
+          </Box>
         </Tooltip>
         <Portal>
           <Menu.Positioner>

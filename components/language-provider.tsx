@@ -73,29 +73,41 @@ export function LanguageProvider({
       }
 
       setIsUpdating(true);
-      const { error } = await authClient.updateUser({
-        language: nextLanguage,
-      });
-      setIsUpdating(false);
+      try {
+        const { error } = await authClient.updateUser({
+          language: nextLanguage,
+        });
 
-      if (error) {
+        if (error) {
+          setOverrideLanguage({ base: normalizedInitial, value: previous });
+          writeLanguageCookie(previous);
+          const fallbackMessages = getMessages(previous);
+          toaster.create({
+            title: fallbackMessages.settings.languageUpdateFailed,
+            description: error.message,
+            type: "error",
+          });
+          return;
+        }
+
+        const nextMessages = getMessages(nextLanguage);
+        toaster.create({
+          title: nextMessages.settings.languageUpdated,
+          type: "success",
+        });
+        router.refresh();
+      } catch (err) {
         setOverrideLanguage({ base: normalizedInitial, value: previous });
         writeLanguageCookie(previous);
         const fallbackMessages = getMessages(previous);
         toaster.create({
           title: fallbackMessages.settings.languageUpdateFailed,
-          description: error.message,
+          description: err instanceof Error ? err.message : undefined,
           type: "error",
         });
-        return;
+      } finally {
+        setIsUpdating(false);
       }
-
-      const nextMessages = getMessages(nextLanguage);
-      toaster.create({
-        title: nextMessages.settings.languageUpdated,
-        type: "success",
-      });
-      router.refresh();
     },
     [language, normalizedInitial, persistToDb, router],
   );

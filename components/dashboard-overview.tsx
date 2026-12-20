@@ -16,8 +16,10 @@ import {
 } from "@chakra-ui/react";
 import { ArrowRight, Eye, Plus } from "lucide-react";
 import { formatMessage } from "@/lib/i18n";
+import type { ProductRateRow } from "@/lib/master-lists-query";
 import { formatInr } from "@/lib/money";
 import { useLanguage } from "@/components/language-provider";
+import { QuickRateUpdateCard } from "@/components/quick-rate-update-card";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
 import { TableEmptyRow } from "@/components/ui/table-empty-row";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -25,7 +27,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 export interface RecentBillRow {
   id: string;
   billNumber: string;
-  billDateLabel: string;
+  deliveryDateLabel: string;
   customerName: string;
   marketName: string;
   totalAmount: string;
@@ -39,6 +41,7 @@ export interface DashboardOverviewData {
   activeUnitsCount: number;
   activeMarketsCount: number;
   recentBills: RecentBillRow[];
+  rateProducts: ProductRateRow[];
 }
 
 export function DashboardOverview({
@@ -164,6 +167,8 @@ export function DashboardOverview({
         </Card.Root>
       </SimpleGrid>
 
+      <QuickRateUpdateCard products={data.rateProducts} />
+
       <Stack gap="4">
         <HStack justify="space-between" align="center">
           <Heading as="h2" size="lg">
@@ -223,7 +228,7 @@ export function DashboardOverview({
                     </Table.Cell>
                     <Table.Cell>
                       <Text textStyle="lg" color="fg.muted">
-                        {bill.billDateLabel}
+                        {bill.deliveryDateLabel}
                       </Text>
                     </Table.Cell>
                     <Table.Cell>

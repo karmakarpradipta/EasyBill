@@ -108,8 +108,11 @@ export function ForgotPasswordForm() {
         ) : (
           <form onSubmit={handleSubmit(onRequestOtp)} noValidate>
             <Stack gap="4">
-              <Field.Root invalid={!!errors.email}>
-                <Field.Label>{t.auth.emailLabel}</Field.Label>
+              <Field.Root required invalid={!!errors.email}>
+                <Field.Label>
+                  {t.auth.emailLabel}
+                  <Field.RequiredIndicator />
+                </Field.Label>
                 <Input
                   type="email"
                   placeholder={t.auth.emailPlaceholder}

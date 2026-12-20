@@ -8,10 +8,12 @@ import { z } from "zod";
 import {
   Alert,
   Button,
+  chakra,
   Dialog,
   Field,
   IconButton,
   Input,
+  NumberInput,
   Portal,
   Stack,
 } from "@chakra-ui/react";
@@ -123,29 +125,40 @@ function ProductFormBody({
   async function onSubmit(values: ProductFormValues) {
     setFormError(null);
     onSubmittingChange(true);
-    const result = editingProduct
-      ? await updateProduct({ id: editingProduct.id, ...values })
-      : await createProduct(values);
-    onSubmittingChange(false);
+    try {
+      const result = editingProduct
+        ? await updateProduct({ id: editingProduct.id, ...values })
+        : await createProduct(values);
 
-    if (!result.success) {
-      setFormError(result.message);
+      if (!result.success) {
+        setFormError(result.message);
+        toaster.create({
+          title: t.products.saveFailedTitle,
+          description: result.message,
+          type: "error",
+        });
+        return;
+      }
+
+      toaster.create({
+        title: editingProduct
+          ? t.products.updatedToast
+          : t.products.createdToast,
+        type: "success",
+      });
+      onSuccessClose();
+      router.refresh();
+    } catch {
+      const message = t.common.errorDescription;
+      setFormError(message);
       toaster.create({
         title: t.products.saveFailedTitle,
-        description: result.message,
+        description: message,
         type: "error",
       });
-      return;
+    } finally {
+      onSubmittingChange(false);
     }
-
-    toaster.create({
-      title: editingProduct
-        ? t.products.updatedToast
-        : t.products.createdToast,
-      type: "success",
-    });
-    onSuccessClose();
-    router.refresh();
   }
 
   const hasNoSelectableUnits = units.length === 0;
@@ -178,7 +191,14 @@ function ProductFormBody({
         </Tooltip>
       </Dialog.Header>
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <chakra.form
+        display="flex"
+        flexDirection="column"
+        flex="1 1 auto"
+        minH="0"
+        onSubmit={handleSubmit(onSubmit)}
+        noValidate
+      >
         <Dialog.Body px="6" py="6">
           <Stack gap="5">
             {hasNoSelectableUnits && (
@@ -190,8 +210,11 @@ function ProductFormBody({
               </Alert.Root>
             )}
 
-            <Field.Root invalid={!!errors.name}>
-              <Field.Label textStyle="md">{t.products.nameLabel}</Field.Label>
+            <Field.Root required invalid={!!errors.name}>
+              <Field.Label textStyle="md">
+                {t.products.nameLabel}
+                <Field.RequiredIndicator />
+              </Field.Label>
               <Input
                 size="lg"
                 type="text"
@@ -211,17 +234,15 @@ function ProductFormBody({
                 placeholder={t.common.nameBnPlaceholder}
                 {...register("nameBn")}
               />
-              <Field.HelperText textStyle="xs">
-                {t.common.nameBnHelper}
-              </Field.HelperText>
               <Field.ErrorText textStyle="sm">
                 {errors.nameBn?.message}
               </Field.ErrorText>
             </Field.Root>
 
-            <Field.Root invalid={!!errors.baseUnitId}>
+            <Field.Root required invalid={!!errors.baseUnitId}>
               <Field.Label textStyle="md">
                 {t.products.baseUnitLabel}
+                <Field.RequiredIndicator />
               </Field.Label>
               <Controller
                 name="baseUnitId"
@@ -244,16 +265,37 @@ function ProductFormBody({
               </Field.ErrorText>
             </Field.Root>
 
-            <Field.Root invalid={!!errors.defaultRate}>
+            <Field.Root required invalid={!!errors.defaultRate}>
               <Field.Label textStyle="md">
                 {t.products.defaultRateLabel}
+                <Field.RequiredIndicator />
               </Field.Label>
-              <Input
-                size="lg"
-                type="text"
-                inputMode="decimal"
-                placeholder={t.products.defaultRatePlaceholder}
-                {...register("defaultRate")}
+              <Controller
+                name="defaultRate"
+                control={control}
+                render={({ field }) => (
+                  <NumberInput.Root
+                    size="lg"
+                    w="full"
+                    value={field.value ?? ""}
+                    min={0}
+                    step={1}
+                    inputMode="decimal"
+                    disabled={isSubmitting}
+                    invalid={!!errors.defaultRate}
+                    onValueChange={(details) => field.onChange(details.value)}
+                    onFocusChange={(details) => {
+                      if (!details.focused) {
+                        field.onBlur();
+                      }
+                    }}
+                  >
+                    <NumberInput.Control />
+                    <NumberInput.Input
+                      placeholder={t.products.defaultRatePlaceholder}
+                    />
+                  </NumberInput.Root>
+                )}
               />
               <Field.ErrorText textStyle="sm">
                 {errors.defaultRate?.message}
@@ -275,6 +317,7 @@ function ProductFormBody({
           borderTopWidth="1px"
           justifyContent="flex-end"
           gap="3"
+          flexShrink={0}
         >
           <Button
             type="button"
@@ -294,7 +337,7 @@ function ProductFormBody({
             {editingProduct ? t.common.save : t.products.createButton}
           </Button>
         </Dialog.Footer>
-      </form>
+      </chakra.form>
     </>
   );
 }

@@ -22,7 +22,7 @@ import {
   getLocalizedName,
   type Language,
 } from "@/lib/i18n";
-import { ISO_DATE_REGEX } from "@/lib/loadsheet-data";
+import { ISO_DATE_REGEX } from "@/lib/pagination";
 import { formatInr } from "@/lib/money";
 import {
   buildTokenSearchClause,
@@ -285,7 +285,7 @@ export async function queryUniversalTrash(input: {
               .select({
                 id: bills.id,
                 billNumber: bills.billNumber,
-                billDate: bills.billDate,
+                deliveryDate: bills.deliveryDate,
                 customerName: bills.customerName,
                 customerNameBn: bills.customerNameBn,
                 marketName: bills.marketName,
@@ -494,7 +494,10 @@ export async function queryUniversalTrash(input: {
       input.lang,
     );
     const market = getLocalizedName(row.marketName, row.marketNameBn, input.lang);
-    const billDateLabel = formatDate(`${row.billDate}T00:00:00Z`, input.lang);
+    const deliveryDateLabel = formatDate(
+      `${row.deliveryDate}T00:00:00Z`,
+      input.lang,
+    );
     candidates.push({
       sortTs: row.sortTs,
       item: {
@@ -502,7 +505,7 @@ export async function queryUniversalTrash(input: {
         id: row.id,
         type: "bill",
         title: row.billNumber,
-        subtitle: `${customer} · ${market} · ${billDateLabel}`,
+        subtitle: `${customer} · ${market} · ${deliveryDateLabel}`,
         amountLabel: formatInr(row.totalAmount),
         deletedAtIso: dt.toISOString(),
         deletedAtLabel: formatTimestamp(dt, input.lang),
@@ -934,7 +937,7 @@ export async function getUniversalTrashTree(input: {
           customerId: bills.customerId,
           marketId: bills.marketId,
           billNumber: bills.billNumber,
-          billDate: bills.billDate,
+          deliveryDate: bills.deliveryDate,
           customerName: bills.customerName,
           customerNameBn: bills.customerNameBn,
           marketName: bills.marketName,
@@ -1178,7 +1181,7 @@ export async function getUniversalTrashTree(input: {
     const dt = row.deletedAt ?? row.createdAt;
     const customer = getLocalizedName(row.customerName, row.customerNameBn, lang);
     const market = getLocalizedName(row.marketName, row.marketNameBn, lang);
-    const billDateLabel = formatDate(`${row.billDate}T00:00:00Z`, lang);
+    const deliveryDateLabel = formatDate(`${row.deliveryDate}T00:00:00Z`, lang);
     const parentCustomer = customerNodeMap.get(row.customerId);
     const parentMarket = !parentCustomer
       ? marketNodeMap.get(row.marketId)
@@ -1190,7 +1193,7 @@ export async function getUniversalTrashTree(input: {
       id: row.id,
       type: "bill",
       title: row.billNumber,
-      subtitle: `${customer} · ${market} · ${billDateLabel}`,
+      subtitle: `${customer} · ${market} · ${deliveryDateLabel}`,
       amountLabel: formatInr(row.totalAmount),
       deletedAtIso: dt.toISOString(),
       deletedAtLabel: formatTimestamp(dt, lang),

@@ -15,8 +15,13 @@ async function BillsLoadsheetContent({
   ]);
 
   const rawIds = rawParams.ids;
+  const rawDate = rawParams.date;
+  const rawMarket = rawParams.market;
+
   const data = await getLoadsheetData({
-    billIds: rawIds ?? "",
+    billIds: rawIds !== undefined ? rawIds : undefined,
+    date: rawDate,
+    marketId: rawMarket,
   });
 
   return <BillsLoadsheetPdfView data={data} />;

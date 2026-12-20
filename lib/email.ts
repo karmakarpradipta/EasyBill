@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 
 type OtpPurpose =
   | "sign-in"
@@ -6,7 +6,8 @@ type OtpPurpose =
   | "forget-password"
   | "change-email";
 
-const DEFAULT_FROM_EMAIL = "EasyBill <onboarding@resend.dev>";
+const DEFAULT_SMTP_HOST = "smtp.gmail.com";
+const DEFAULT_SMTP_PORT = 465;
 
 function escapeHtml(value: string): string {
   return value
@@ -28,25 +29,34 @@ async function sendEmail({
   text: string;
   html: string;
 }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    throw new Error("RESEND_API_KEY is not configured.");
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.replace(/\s+/g, "");
+  if (!user || !pass) {
+    throw new Error("SMTP_USER and SMTP_PASS must be configured.");
   }
 
-  const resend = new Resend(apiKey);
-  const from = process.env.RESEND_FROM_EMAIL || DEFAULT_FROM_EMAIL;
+  const host = process.env.SMTP_HOST?.trim() || DEFAULT_SMTP_HOST;
+  const parsedPort = Number(process.env.SMTP_PORT || DEFAULT_SMTP_PORT);
+  const port = Number.isFinite(parsedPort) ? parsedPort : DEFAULT_SMTP_PORT;
+  const from = process.env.SMTP_FROM?.trim() || `EasyBill <${user}>`;
 
-  const { error } = await resend.emails.send({
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+  });
+
+  await transporter.sendMail({
     from,
     to,
     subject,
     text,
     html,
   });
-
-  if (error) {
-    throw new Error(error.message || "Failed to send email.");
-  }
 }
 
 function getEmailCopy(purpose: OtpPurpose) {
@@ -83,7 +93,7 @@ function getEmailCopy(purpose: OtpPurpose) {
 }
 
 /**
- * Sends a 6-digit OTP email via Resend.
+ * Sends a 6-digit OTP email via SMTP.
  */
 export async function sendOtpEmail({
   to,

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath, updateTag } from "next/cache";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
@@ -26,9 +26,14 @@ import {
   type BusinessProfileData,
 } from "@/lib/business-profile";
 import { DomainValidationError, getPgErrorCode } from "@/lib/db-errors";
-import { calculateBillLine, calculateBillTotals } from "@/lib/money";
+import {
+  calculateBillLine,
+  calculateBillTotals,
+  MAX_MONEY_AMOUNT,
+} from "@/lib/money";
 import { isValidCalendarDate } from "@/lib/pagination";
 import { getSession } from "@/lib/session";
+import { MAX_NUMERIC_INPUT_LENGTH, normalizeOptionalText } from "@/lib/validation";
 import { restoreTrashItems } from "@/server/trash";
 
 const billItemInputSchema = z
@@ -36,20 +41,20 @@ const billItemInputSchema = z
     productId: z.string().uuid("Select a valid product.").nullable(),
     legacyBillItemId: z.string().uuid().optional().nullable(),
     packUnitId: z.string().uuid().nullable(),
-    quantity: z.string().trim(),
-    rate: z.string().trim(),
+    quantity: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
+    rate: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
     discountType: z.enum(["none", "flat", "percent"]),
-    discountValue: z.string().trim(),
+    discountValue: z.string().trim().max(MAX_NUMERIC_INPUT_LENGTH),
   })
   .refine((item) => Boolean(item.productId || item.legacyBillItemId), {
     message: "Select a valid product.",
   });
 
 const billFieldsSchema = z.object({
-  billDate: z
+  deliveryDate: z
     .string()
     .trim()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid bill date."),
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid delivery date."),
   customerId: z.string().uuid("Please select a customer."),
   notes: z
     .string()
@@ -75,11 +80,6 @@ export type BillFormSubmitInput = z.input<typeof billFieldsSchema>;
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function normalizeOptionalText(value?: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function revalidateBillRelatedPaths(billIds?: string | string[]) {
   updateTag("dashboard-overview");
   revalidatePath("/dashboard");
@@ -88,7 +88,7 @@ function revalidateBillRelatedPaths(billIds?: string | string[]) {
   revalidatePath("/dashboard/trash");
   revalidatePath("/dashboard/customers");
   revalidatePath("/dashboard/markets");
-  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/products", "layout");
   revalidatePath("/dashboard/units");
   const ids = Array.isArray(billIds) ? billIds : billIds ? [billIds] : [];
   for (const billId of ids) {
@@ -96,8 +96,6 @@ function revalidateBillRelatedPaths(billIds?: string | string[]) {
     revalidatePath(`/dashboard/bills/${billId}/edit`);
   }
 }
-
-const MAX_BILL_MONEY_AMOUNT = new Decimal("999999999999.99");
 
 async function resolveAndValidateBillPayload(
   tx: Tx,
@@ -110,8 +108,8 @@ async function resolveAndValidateBillPayload(
     existingPackIds?: Set<string>;
   },
 ) {
-  if (!isValidCalendarDate(data.billDate)) {
-    throw new DomainValidationError("Enter a valid bill date.");
+  if (!isValidCalendarDate(data.deliveryDate)) {
+    throw new DomainValidationError("Enter a valid delivery date.");
   }
 
   const [customerRow] = await tx
@@ -121,6 +119,7 @@ async function resolveAndValidateBillPayload(
       nameBn: customers.nameBn,
       phone: customers.phone,
       address: customers.address,
+      addressBn: customers.addressBn,
       isSoftDeleted: customers.isSoftDeleted,
       marketId: markets.id,
       marketName: markets.name,
@@ -169,9 +168,9 @@ async function resolveAndValidateBillPayload(
     ),
   );
 
-  const [productRows, legacyItemRows, packRows] = await Promise.all([
+  const productRows =
     productIds.length > 0
-      ? tx
+      ? await tx
           .select({
             id: products.id,
             name: products.name,
@@ -187,9 +186,11 @@ async function resolveAndValidateBillPayload(
           .innerJoin(units, eq(products.baseUnitId, units.id))
           .where(inArray(products.id, productIds))
           .for("share")
-      : [],
+      : [];
+
+  const legacyItemRows =
     legacyItemIds.length > 0 && options.existingBillId
-      ? tx
+      ? await tx
           .select({
             id: billItems.id,
             productId: billItems.productId,
@@ -208,11 +209,14 @@ async function resolveAndValidateBillPayload(
             and(
               eq(billItems.billId, options.existingBillId),
               inArray(billItems.id, legacyItemIds),
+              isNull(billItems.productId),
             ),
           )
-      : [],
+      : [];
+
+  const packRows =
     packUnitIds.length > 0
-      ? tx
+      ? await tx
           .select({
             id: productPackUnits.id,
             productId: productPackUnits.productId,
@@ -224,8 +228,7 @@ async function resolveAndValidateBillPayload(
           .from(productPackUnits)
           .where(inArray(productPackUnits.id, packUnitIds))
           .for("share")
-      : [],
-  ]);
+      : [];
 
   const productMap = new Map(productRows.map((row) => [row.id, row]));
   const legacyItemMap = new Map(legacyItemRows.map((row) => [row.id, row]));
@@ -342,9 +345,9 @@ async function resolveAndValidateBillPayload(
 
   const totals = calculateBillTotals(resolvedItems);
   if (
-    new Decimal(totals.subtotal).gt(MAX_BILL_MONEY_AMOUNT) ||
-    new Decimal(totals.totalDiscount).gt(MAX_BILL_MONEY_AMOUNT) ||
-    new Decimal(totals.totalAmount).gt(MAX_BILL_MONEY_AMOUNT)
+    new Decimal(totals.subtotal).gt(MAX_MONEY_AMOUNT) ||
+    new Decimal(totals.totalDiscount).gt(MAX_MONEY_AMOUNT) ||
+    new Decimal(totals.totalAmount).gt(MAX_MONEY_AMOUNT)
   ) {
     throw new DomainValidationError(
       "Bill total exceeds maximum supported amount.",
@@ -376,26 +379,22 @@ export async function createBill(
   }
 
   const data = parsed.data;
-  const calendarYear = Number(data.billDate.slice(0, 4));
-  const billMonthNum = Number(data.billDate.slice(5, 7));
-  const yy = data.billDate.slice(2, 4);
-  const mm = data.billDate.slice(5, 7);
-  // Indian Financial Year starts in April; storing `fyStartYear * 100` (e.g. 202600)
-  // keeps existing 4-digit calendar-year bills untouched and avoids sequence collisions.
-  const fyStartYear = billMonthNum >= 4 ? calendarYear : calendarYear - 1;
-  const billYear = fyStartYear * 100;
+  const calendarYear = Number(data.deliveryDate.slice(0, 4));
+  const billMonthNum = Number(data.deliveryDate.slice(5, 7));
+  // Indian Financial Year (April–March): 2026 covers Apr 2026 – Mar 2027.
+  const billYear = billMonthNum >= 4 ? calendarYear : calendarYear - 1;
+  const fyStartShort = String(billYear).slice(-2);
+  const fyEndShort = String(billYear + 1).slice(-2);
 
   try {
     const created = await db.transaction(async (tx) => {
-      const [{ customerRow, resolvedItems, totals }, profileRows] =
-        await Promise.all([
-          resolveAndValidateBillPayload(tx, data, { isCreate: true }),
-          tx
-            .select({ billPrefix: businessProfile.billPrefix })
-            .from(businessProfile)
-            .where(eq(businessProfile.id, 1))
-            .limit(1),
-        ]);
+      const { customerRow, resolvedItems, totals } =
+        await resolveAndValidateBillPayload(tx, data, { isCreate: true });
+      const profileRows = await tx
+        .select({ billPrefix: businessProfile.billPrefix })
+        .from(businessProfile)
+        .where(eq(businessProfile.id, 1))
+        .limit(1);
 
       const profile = profileRows[0];
 
@@ -417,7 +416,7 @@ export async function createBill(
 
       const sequence = counter.lastNumber;
       const paddedSequence = String(sequence).padStart(5, "0");
-      const billNumber = `${prefix}-${yy}-${mm}-${paddedSequence}`;
+      const billNumber = `${prefix}-${fyStartShort}${fyEndShort}-${paddedSequence}`;
 
       const [insertedBill] = await tx
         .insert(bills)
@@ -425,13 +424,14 @@ export async function createBill(
           billNumber,
           billYear,
           sequence,
-          billDate: data.billDate,
+          deliveryDate: data.deliveryDate,
           customerId: customerRow.id,
           marketId: customerRow.marketId,
           customerName: customerRow.name,
           customerNameBn: customerRow.nameBn ?? null,
           customerPhone: customerRow.phone,
           customerAddress: customerRow.address,
+          customerAddressBn: customerRow.addressBn ?? null,
           marketName: customerRow.marketName,
           marketNameBn: customerRow.marketNameBn ?? null,
           subtotal: totals.subtotal,
@@ -488,32 +488,31 @@ export async function updateBill(
 
   try {
     await db.transaction(async (tx) => {
-      const [existingRows, existingItems] = await Promise.all([
-        tx
-          .select({
-            id: bills.id,
-            isSoftDeleted: bills.isSoftDeleted,
-            customerId: bills.customerId,
-          })
-          .from(bills)
-          .where(eq(bills.id, data.id))
-          .limit(1),
-        tx
-          .select({
-            productId: billItems.productId,
-            packUnitId: billItems.packUnitId,
-          })
-          .from(billItems)
-          .where(eq(billItems.billId, data.id)),
-      ]);
+      const [existing] = await tx
+        .select({
+          id: bills.id,
+          isSoftDeleted: bills.isSoftDeleted,
+          customerId: bills.customerId,
+        })
+        .from(bills)
+        .where(eq(bills.id, data.id))
+        .for("update")
+        .limit(1);
 
-      const existing = existingRows[0];
       if (!existing) {
         throw new DomainValidationError("Bill not found.");
       }
       if (existing.isSoftDeleted) {
         throw new DomainValidationError("Restore the bill before editing it.");
       }
+
+      const existingItems = await tx
+        .select({
+          productId: billItems.productId,
+          packUnitId: billItems.packUnitId,
+        })
+        .from(billItems)
+        .where(eq(billItems.billId, data.id));
 
       const existingProductIds = new Set(
         existingItems
@@ -535,16 +534,17 @@ export async function updateBill(
           existingPackIds,
         });
 
-      await tx
+      const updatedRows = await tx
         .update(bills)
         .set({
-          billDate: data.billDate,
+          deliveryDate: data.deliveryDate,
           customerId: customerRow.id,
           marketId: customerRow.marketId,
           customerName: customerRow.name,
           customerNameBn: customerRow.nameBn ?? null,
           customerPhone: customerRow.phone,
           customerAddress: customerRow.address,
+          customerAddressBn: customerRow.addressBn ?? null,
           marketName: customerRow.marketName,
           marketNameBn: customerRow.marketNameBn ?? null,
           subtotal: totals.subtotal,
@@ -552,7 +552,12 @@ export async function updateBill(
           totalAmount: totals.totalAmount,
           notes: normalizeOptionalText(data.notes),
         })
-        .where(eq(bills.id, data.id));
+        .where(and(eq(bills.id, data.id), eq(bills.isSoftDeleted, false)))
+        .returning({ id: bills.id });
+
+      if (updatedRows.length === 0) {
+        throw new DomainValidationError("Restore the bill before editing it.");
+      }
 
       await tx.delete(billItems).where(eq(billItems.billId, data.id));
 
@@ -570,10 +575,17 @@ export async function updateBill(
     if (error instanceof DomainValidationError) {
       return { success: false, message: error.message };
     }
-    if (getPgErrorCode(error) === "23503") {
+    const pgCode = getPgErrorCode(error);
+    if (pgCode === "23503") {
       return {
         success: false,
         message: "A referenced customer, product, or pack unit is no longer available.",
+      };
+    }
+    if (pgCode === "23505") {
+      return {
+        success: false,
+        message: "This bill was updated concurrently. Please try again.",
       };
     }
     console.error("[bills] Failed to update bill:", error);
@@ -597,18 +609,23 @@ export async function softDeleteBill(
     return { success: false, message: "Invalid bill ID." };
   }
 
-  const updated = await db
-    .update(bills)
-    .set({ isSoftDeleted: true, deletedAt: new Date() })
-    .where(and(eq(bills.id, parsed.data.id), eq(bills.isSoftDeleted, false)))
-    .returning({ id: bills.id });
+  try {
+    const updated = await db
+      .update(bills)
+      .set({ isSoftDeleted: true, deletedAt: new Date() })
+      .where(and(eq(bills.id, parsed.data.id), eq(bills.isSoftDeleted, false)))
+      .returning({ id: bills.id });
 
-  if (updated.length === 0) {
-    return { success: false, message: "Bill not found." };
+    if (updated.length === 0) {
+      return { success: false, message: "Bill not found." };
+    }
+
+    revalidateBillRelatedPaths(parsed.data.id);
+    return { success: true };
+  } catch (error) {
+    console.error("[bills] Failed to delete bill:", error);
+    return { success: false, message: "Could not delete bill." };
   }
-
-  revalidateBillRelatedPaths(parsed.data.id);
-  return { success: true };
 }
 
 export async function softDeleteBills(
@@ -628,20 +645,25 @@ export async function softDeleteBills(
     };
   }
 
-  const updated = await db
-    .update(bills)
-    .set({ isSoftDeleted: true, deletedAt: new Date() })
-    .where(
-      and(inArray(bills.id, parsed.data), eq(bills.isSoftDeleted, false)),
-    )
-    .returning({ id: bills.id });
+  try {
+    const updated = await db
+      .update(bills)
+      .set({ isSoftDeleted: true, deletedAt: new Date() })
+      .where(
+        and(inArray(bills.id, parsed.data), eq(bills.isSoftDeleted, false)),
+      )
+      .returning({ id: bills.id });
 
-  if (updated.length === 0) {
-    return { success: false, message: "No matching active bills found." };
+    if (updated.length === 0) {
+      return { success: false, message: "No matching active bills found." };
+    }
+
+    revalidateBillRelatedPaths(updated.map((row) => row.id));
+    return { success: true, count: updated.length };
+  } catch (error) {
+    console.error("[bills] Failed to delete bills:", error);
+    return { success: false, message: "Could not delete selected bills." };
   }
-
-  revalidateBillRelatedPaths(updated.map((row) => row.id));
-  return { success: true, count: updated.length };
 }
 
 export async function restoreBill(
@@ -660,7 +682,6 @@ export async function restoreBill(
     return res;
   }
 
-  revalidateBillRelatedPaths(parsed.data.id);
   return { success: true };
 }
 
@@ -697,8 +718,7 @@ export async function restoreBills(
     return res;
   }
 
-  revalidateBillRelatedPaths(matchingTrashed.map((row) => row.id));
-  return { success: true, count: matchingTrashed.length };
+  return { success: true, count: res.count };
 }
 
 export async function permanentDeleteBills(

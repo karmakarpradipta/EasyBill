@@ -95,7 +95,7 @@ export function useInfiniteList<T extends { id: string }>({
       setTailSeq(nextSeq);
       setPendingTailRefresh({
         cursor: initialNextCursor,
-        limit: Math.min(extraCount, 150),
+        limit: extraCount,
         seq: nextSeq,
       });
     } else {
@@ -180,7 +180,9 @@ export function useInfiniteList<T extends { id: string }>({
         }
       } finally {
         if (!cancelled && epoch === requestEpochRef.current) {
-          setPendingTailRefresh(null);
+          setPendingTailRefresh((current) =>
+            current?.seq === pendingTailRefresh.seq ? null : current,
+          );
         }
       }
     })();
@@ -201,6 +203,7 @@ export function useInfiniteList<T extends { id: string }>({
     if (isLoadingMore || !hasMore || !nextCursor) return;
 
     const epoch = requestEpochRef.current;
+    setPendingTailRefresh(null);
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;

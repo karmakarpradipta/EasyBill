@@ -1,21 +1,12 @@
 "use server";
 
 import { revalidatePath, updateTag } from "next/cache";
-import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { businessProfile } from "@/db/schema";
 import type { BusinessProfileData } from "@/lib/business-profile";
 import { getSession } from "@/lib/session";
-
-const MAX_LOGO_DATA_LENGTH = 280_000;
-const LOGO_DATA_URL_REGEX =
-  /^data:(image\/(?:png|jpeg|webp));base64,[A-Za-z0-9+/=]+$/;
-
-function toNullableTrimmed(value?: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
+import { MAX_EMAIL_LENGTH, normalizeOptionalText } from "@/lib/validation";
 
 const updateBusinessProfileSchema = z.object({
   businessName: z
@@ -51,6 +42,7 @@ const updateBusinessProfileSchema = z.object({
   email: z
     .string()
     .trim()
+    .max(MAX_EMAIL_LENGTH, "Email address is too long.")
     .refine(
       (val) => val.length === 0 || z.string().email().safeParse(val).success,
       "Please enter a valid email address.",
@@ -65,11 +57,6 @@ const updateBusinessProfileSchema = z.object({
     .max(4, "Bill prefix must be 4 characters or fewer.")
     .regex(/^[A-Za-z0-9]+$/, "Bill prefix can only contain letters and numbers."),
   billLanguage: z.enum(["en", "bn"]),
-  logoData: z
-    .string()
-    .max(MAX_LOGO_DATA_LENGTH, "Logo image is too large.")
-    .regex(LOGO_DATA_URL_REGEX, "Logo must be a valid PNG, JPEG, or WebP image.")
-    .nullable(),
 });
 
 export type UpdateBusinessProfileInput = z.input<
@@ -82,7 +69,13 @@ export async function updateBusinessProfile(
   | { success: true; profile: BusinessProfileData }
   | { success: false; message: string }
 > {
-  const session = await getSession();
+  let session;
+  try {
+    session = await getSession();
+  } catch (error) {
+    console.error("[business-profile] Session check failed:", error);
+    return { success: false, message: "Service temporarily unavailable." };
+  }
 
   if (!session) {
     return { success: false, message: "Unauthorized" };
@@ -97,48 +90,43 @@ export async function updateBusinessProfile(
   }
 
   const data = parsed.data;
-  const logoData = data.logoData ?? null;
-  const mimeMatch = logoData ? logoData.match(LOGO_DATA_URL_REGEX) : null;
-  const logoMimeType = mimeMatch?.[1] ?? null;
-
   const values = {
-    businessName: toNullableTrimmed(data.businessName),
-    businessNameBn: toNullableTrimmed(data.businessNameBn),
-    address: toNullableTrimmed(data.address),
-    addressBn: toNullableTrimmed(data.addressBn),
-    phone: toNullableTrimmed(data.phone),
-    email: toNullableTrimmed(data.email),
+    businessName: normalizeOptionalText(data.businessName),
+    businessNameBn: normalizeOptionalText(data.businessNameBn),
+    address: normalizeOptionalText(data.address),
+    addressBn: normalizeOptionalText(data.addressBn),
+    phone: normalizeOptionalText(data.phone),
+    email: normalizeOptionalText(data.email),
     billPrefix: data.billPrefix,
     billLanguage: data.billLanguage,
-    logoData,
-    logoMimeType,
   };
 
-  await db
-    .insert(businessProfile)
-    .values({ id: 1 })
-    .onConflictDoNothing({ target: businessProfile.id });
+  try {
+    const [updated] = await db
+      .insert(businessProfile)
+      .values({ id: 1, ...values })
+      .onConflictDoUpdate({
+        target: businessProfile.id,
+        set: values,
+      })
+      .returning({
+        businessName: businessProfile.businessName,
+        businessNameBn: businessProfile.businessNameBn,
+        address: businessProfile.address,
+        addressBn: businessProfile.addressBn,
+        phone: businessProfile.phone,
+        email: businessProfile.email,
+        billPrefix: businessProfile.billPrefix,
+        billLanguage: businessProfile.billLanguage,
+      });
 
-  const [updated] = await db
-    .update(businessProfile)
-    .set(values)
-    .where(eq(businessProfile.id, 1))
-    .returning({
-      businessName: businessProfile.businessName,
-      businessNameBn: businessProfile.businessNameBn,
-      address: businessProfile.address,
-      addressBn: businessProfile.addressBn,
-      phone: businessProfile.phone,
-      email: businessProfile.email,
-      logoData: businessProfile.logoData,
-      logoMimeType: businessProfile.logoMimeType,
-      billPrefix: businessProfile.billPrefix,
-      billLanguage: businessProfile.billLanguage,
-    });
+    updateTag("business-profile");
+    revalidatePath("/dashboard/settings");
+    revalidatePath("/dashboard/bills", "layout");
 
-  updateTag("business-profile");
-  revalidatePath("/dashboard/settings");
-  revalidatePath("/dashboard/bills", "layout");
-
-  return { success: true, profile: updated };
+    return { success: true, profile: updated };
+  } catch (error) {
+    console.error("[business-profile] Failed to update profile:", error);
+    return { success: false, message: "Could not save business details." };
+  }
 }

@@ -4,9 +4,11 @@ import {
   type BusinessProfileData,
 } from "@/lib/business-profile-shared";
 import {
+  BENGALI_CHAR_REGEX,
   formatDate,
   formatMessage,
   getLocalizedName,
+  getLocalizedOptionalText,
   getMessages,
   type Language,
   type Messages,
@@ -17,7 +19,6 @@ import {
   formatQuantity,
 } from "@/lib/money";
 
-const BENGALI_CHAR_REGEX = /[\u0980-\u09FF]/;
 const LONG_UNBROKEN_WORD_MAX = 16;
 const LONG_UNBROKEN_WORD_CHUNK = 14;
 
@@ -71,7 +72,7 @@ export interface BillCashMemoModel {
   customerPhone: string | null;
   customerAddress: string | null;
   billNumber: string;
-  formattedBillDate: string;
+  formattedDeliveryDate: string;
   marketName: string;
   isDeleted: boolean;
   rows: CashMemoLineRow[];
@@ -306,7 +307,11 @@ export function buildBillCashMemoModel(
   const hasBrandHeader = Boolean(companyName || companyAddress || companyPhone);
   const customerName = getLocalizedName(bill.customerName, bill.customerNameBn, lang);
   const customerPhone = bill.customerPhone?.trim() || null;
-  const customerAddress = bill.customerAddress?.trim() || null;
+  const customerAddress = getLocalizedOptionalText(
+    bill.customerAddress,
+    bill.customerAddressBn,
+    lang,
+  );
   const isDeleted = Boolean(bill.isSoftDeleted || bill.deletedAt);
   const hasDiscount = Number(bill.totalDiscount) > 0;
   const amountInWords = formatInrInWords(bill.totalAmount, lang);
@@ -354,7 +359,7 @@ export function buildBillCashMemoModel(
     customerPhone,
     customerAddress,
     billNumber: bill.billNumber,
-    formattedBillDate: formatDate(`${bill.billDate}T00:00:00Z`, lang),
+    formattedDeliveryDate: formatDate(`${bill.deliveryDate}T00:00:00Z`, lang),
     marketName: getLocalizedName(bill.marketName, bill.marketNameBn, lang),
     isDeleted,
     rows,

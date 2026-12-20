@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import NextLink from "next/link";
-import { Button, Card, Heading, Stack, Text } from "@chakra-ui/react";
+import { Alert, Button, Card, Heading, Stack, Text } from "@chakra-ui/react";
 import { Download, Printer } from "lucide-react";
 import type { LoadsheetData } from "@/lib/loadsheet-data";
 import { buildLoadsheetModel } from "@/lib/loadsheet-model";
@@ -102,16 +102,44 @@ export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
         />
       }
     >
-      {data.activeBillsCount === 0 ? (
+      {data.mixedDatesError ? (
         <Card.Root variant="outline" maxW="lg" w="full" mx="auto">
           <Card.Body>
             <Stack gap="4" align="flex-start">
               <Stack gap="1">
                 <Heading as="h2" size="md">
-                  {t.loadsheet.noBillsSelectedTitle}
+                  {t.loadsheet.singleDateOnlyTitle}
                 </Heading>
                 <Text textStyle="sm" color="fg.muted">
-                  {t.loadsheet.noBillsSelectedDesc}
+                  {t.loadsheet.singleDateOnlyError}
+                </Text>
+              </Stack>
+              <Button asChild size="sm">
+                <NextLink href="/dashboard/bills">
+                  {t.loadsheet.backToBills}
+                </NextLink>
+              </Button>
+            </Stack>
+          </Card.Body>
+        </Card.Root>
+      ) : data.activeBillsCount === 0 ? (
+        <Card.Root variant="outline" maxW="lg" w="full" mx="auto">
+          <Card.Body>
+            <Stack gap="4" align="flex-start">
+              <Stack gap="1">
+                <Heading as="h2" size="md">
+                  {data.invalidSelection
+                    ? t.loadsheet.noMatchingBillsTitle
+                    : data.selectedDate
+                      ? t.loadsheet.emptyForFilterTitle
+                      : t.loadsheet.noBillsSelectedTitle}
+                </Heading>
+                <Text textStyle="sm" color="fg.muted">
+                  {data.invalidSelection
+                    ? t.loadsheet.noMatchingBillsDesc
+                    : data.selectedDate
+                      ? t.loadsheet.emptyForFilter
+                      : t.loadsheet.noBillsSelectedDesc}
                 </Text>
               </Stack>
               <Button asChild size="sm">
@@ -123,7 +151,17 @@ export function BillsLoadsheetPdfView({ data }: { data: LoadsheetData }) {
           </Card.Body>
         </Card.Root>
       ) : (
-        <LoadsheetSheet model={model} />
+        <Stack gap="4" w="full" maxW="794px" mx="auto">
+          {data.truncated && (
+            <Alert.Root status="warning" size="md">
+              <Alert.Indicator />
+              <Alert.Title textStyle="sm">
+                {t.loadsheet.truncatedWarning}
+              </Alert.Title>
+            </Alert.Root>
+          )}
+          <LoadsheetSheet model={model} />
+        </Stack>
       )}
     </PageShell>
   );

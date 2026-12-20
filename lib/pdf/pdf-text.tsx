@@ -1,8 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Text } from "@react-pdf/renderer";
+import { BENGALI_CHAR_REGEX } from "@/lib/i18n";
 
 const BENGALI_SPLIT_REGEX = /([\u0980-\u09FF]+)/g;
-const BENGALI_CHAR_REGEX = /[\u0980-\u09FF]/;
 
 type PdfTextProps = Extract<
   ComponentProps<typeof Text>,

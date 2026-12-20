@@ -25,7 +25,7 @@ async function renderPdfBlob(
 }
 
 /**
- * Renders a localized single-bill A4 PDF Blob in the browser.
+ * Renders a localized single-bill A5 PDF Blob in the browser.
  */
 export async function generateBillPdfBlob(
   bill: BillDetail,
@@ -37,7 +37,7 @@ export async function generateBillPdfBlob(
 }
 
 /**
- * Renders a combined A4 PDF Blob for all selected bills in the browser.
+ * Renders a combined A5 PDF Blob for all selected bills in the browser.
  */
 export async function generateBillsBatchPdfBlob(
   bills: BillDetail[],

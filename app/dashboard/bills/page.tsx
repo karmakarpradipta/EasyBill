@@ -27,13 +27,12 @@ async function BillsContent({
   ]);
   const lang = normalizeLanguage(session.user.language);
   const t = getMessages(lang);
-  const { q, fromDate, toDate, marketId } = parseBillsFilterParams(rawParams);
+  const { q, deliveryDate, marketId } = parseBillsFilterParams(rawParams);
 
   const [pageData, marketOptions] = await Promise.all([
     queryBillsPage({
       q,
-      fromDate,
-      toDate,
+      deliveryDate,
       marketId,
       trashed: false,
       lang,
@@ -63,8 +62,7 @@ async function BillsContent({
         initialHasMore={pageData.hasMore}
         markets={marketOptions}
         query={q}
-        fromDate={fromDate}
-        toDate={toDate}
+        deliveryDate={deliveryDate}
         selectedMarketId={marketId}
       />
     </PageShell>

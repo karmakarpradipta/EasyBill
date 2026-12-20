@@ -7,8 +7,6 @@ export interface BusinessProfileData {
   addressBn: string | null;
   phone: string | null;
   email: string | null;
-  logoData: string | null;
-  logoMimeType: string | null;
   billPrefix: string;
   billLanguage: Language;
 }

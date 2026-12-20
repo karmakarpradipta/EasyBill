@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Skeleton, Stack } from "@chakra-ui/react";
-import { getMessages, normalizeLanguage } from "@/lib/i18n";
+import { normalizeLanguage } from "@/lib/i18n";
 import { requireSession } from "@/lib/session";
 import {
   getUniversalTrashTree,
@@ -18,7 +18,6 @@ async function TrashContent({
     searchParamsPromise,
   ]);
   const lang = normalizeLanguage(session.user.language);
-  getMessages(lang);
 
   const { q, type, fromDate, toDate } = parseTrashFilterParams(rawParams);
   const { rootNodes, totalCount } = await getUniversalTrashTree({

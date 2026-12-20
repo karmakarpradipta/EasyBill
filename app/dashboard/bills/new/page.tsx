@@ -7,10 +7,8 @@ import { BillForm } from "@/components/forms/bill-form";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
 
 async function NewBillContent() {
-  const [session, options] = await Promise.all([
-    requireSession(),
-    getBillFormOptions(),
-  ]);
+  const session = await requireSession();
+  const options = await getBillFormOptions();
   const t = getMessages(session.user.language);
 
   return (

@@ -37,7 +37,6 @@ const styles = StyleSheet.create({
   topStripTitle: {
     fontSize: 11,
     fontWeight: 700,
-    letterSpacing: 1,
     textAlign: "center",
     color: TEXT_BLACK,
   },
@@ -110,11 +109,10 @@ const styles = StyleSheet.create({
     borderRightWidth: 0.75,
     borderRightColor: BORDER_INNER,
   },
-  colSl: { width: "6%" },
-  colProduct: { width: "32%" },
-  colBreakdown: { width: "38%" },
-  colBills: { width: "9%" },
-  colAmount: { width: "15%" },
+  colSl: { width: "8%" },
+  colProduct: { width: "38%" },
+  colBreakdown: { width: "44%" },
+  colBills: { width: "10%" },
   thText: {
     fontSize: 8.6,
     fontWeight: 700,
@@ -132,9 +130,6 @@ const styles = StyleSheet.create({
   alignCenter: {
     textAlign: "center",
   },
-  alignRight: {
-    textAlign: "right",
-  },
   emptyRow: {
     paddingVertical: 18,
     paddingHorizontal: 10,
@@ -146,53 +141,11 @@ const styles = StyleSheet.create({
     fontSize: 9,
     color: TEXT_BLACK,
   },
-  grandTotalRow: {
-    flexDirection: "row",
-    borderBottomWidth: 0.75,
-    borderBottomColor: BORDER_INNER,
-  },
-  grandTotalLabelCell: {
-    width: "85%",
-    paddingVertical: 5.5,
-    paddingHorizontal: 8,
-    borderRightWidth: 0.75,
-    borderRightColor: BORDER_INNER,
-    justifyContent: "center",
-  },
-  grandTotalValueCell: {
-    width: "15%",
-    paddingVertical: 5.5,
-    paddingHorizontal: 5,
-    justifyContent: "center",
-  },
-  grandTotalText: {
-    fontSize: 9.8,
-    fontWeight: 700,
-    color: TEXT_BLACK,
-    textAlign: "right",
-  },
-  wordsStrip: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-  },
-  wordsLabel: {
-    fontSize: 8.5,
-    fontWeight: 700,
-    color: TEXT_BLACK,
-  },
-  wordsValue: {
-    fontSize: 8.8,
-    fontWeight: 700,
-    color: TEXT_BLACK,
-  },
 });
 
 /**
  * Renders the boxed A4 Delivery Loadsheet PDF matching `LoadsheetSheet` 1:1
- * with currency-style pack breakdowns, 5-column grid, and totals.
+ * with currency-style pack breakdowns and a 4-column grid.
  */
 export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
   const model = buildLoadsheetModel(data);
@@ -200,7 +153,7 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
 
   return (
     <Document
-      title={`${copy.loadsheet.title} - ${model.formattedDates}`}
+      title={`${copy.loadsheet.title} - ${model.formattedDate}`}
       author={model.companyName || undefined}
     >
       <Page size="A4" style={styles.page}>
@@ -218,7 +171,7 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
               <PdfText style={styles.metaKey}>
                 {`${copy.loadsheet.dateLabel}:`}
               </PdfText>
-              <PdfText style={styles.metaVal}>{model.formattedDates}</PdfText>
+              <PdfText style={styles.metaVal}>{model.formattedDate}</PdfText>
             </View>
             <View style={styles.metaLine}>
               <PdfText style={styles.metaKey}>
@@ -226,16 +179,6 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
               </PdfText>
               <PdfText style={styles.metaVal}>{model.marketLabelText}</PdfText>
             </View>
-            {model.selectedBillsSummary ? (
-              <View style={styles.metaLine}>
-                <PdfText style={styles.metaKey}>
-                  {`${copy.loadsheet.selectedBillsLabel}:`}
-                </PdfText>
-                <PdfText style={styles.metaValMuted}>
-                  {model.selectedBillsSummary}
-                </PdfText>
-              </View>
-            ) : null}
           </View>
 
           <View style={styles.metaRightCol}>
@@ -255,18 +198,10 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
                 {model.uniqueItemsCount}
               </PdfText>
             </View>
-            <View style={styles.metaLine}>
-              <PdfText style={styles.metaKey}>
-                {`${copy.loadsheet.totalAmountLabel}:`}
-              </PdfText>
-              <PdfText style={styles.metaVal}>
-                {model.totalBillAmountFormatted}
-              </PdfText>
-            </View>
           </View>
         </View>
 
-        {/* 5-Column Item Table */}
+        {/* 4-Column Item Table */}
         <View>
           <View style={styles.tableHeaderRow}>
             <View style={[styles.cell, styles.cellBorderRight, styles.colSl]}>
@@ -288,14 +223,9 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
                 {copy.loadsheet.colPackBreakdown}
               </PdfText>
             </View>
-            <View style={[styles.cell, styles.cellBorderRight, styles.colBills]}>
+            <View style={[styles.cell, styles.colBills]}>
               <PdfText style={[styles.thText, styles.alignCenter]}>
                 {copy.loadsheet.colBillCount}
-              </PdfText>
-            </View>
-            <View style={[styles.cell, styles.colAmount]}>
-              <PdfText style={[styles.thText, styles.alignRight]}>
-                {copy.loadsheet.colAmountInr}
               </PdfText>
             </View>
           </View>
@@ -340,48 +270,15 @@ export function LoadsheetPdfDocument({ data }: { data: LoadsheetData }) {
                   >
                     <PdfText style={styles.tdBold}>{row.packBreakdown}</PdfText>
                   </View>
-                  <View
-                    style={[
-                      styles.cell,
-                      styles.cellBorderRight,
-                      styles.colBills,
-                    ]}
-                  >
+                  <View style={[styles.cell, styles.colBills]}>
                     <PdfText style={[styles.tdMuted, styles.alignCenter]}>
                       {row.billCount}
-                    </PdfText>
-                  </View>
-                  <View style={[styles.cell, styles.colAmount]}>
-                    <PdfText style={[styles.tdBold, styles.alignRight]}>
-                      {row.amountFormatted}
                     </PdfText>
                   </View>
                 </View>
               );
             })
           )}
-
-          {/* Grand Total Row */}
-          <View wrap={false} style={styles.grandTotalRow}>
-            <View style={styles.grandTotalLabelCell}>
-              <PdfText style={styles.grandTotalText}>
-                {copy.loadsheet.grandTotalLabel}
-              </PdfText>
-            </View>
-            <View style={styles.grandTotalValueCell}>
-              <PdfText style={styles.grandTotalText}>
-                {model.totalBillAmountFormatted}
-              </PdfText>
-            </View>
-          </View>
-        </View>
-
-        {/* Amount in Words */}
-        <View wrap={false} style={styles.wordsStrip}>
-          <PdfText style={styles.wordsLabel}>
-            {copy.bills.amountInWordsLabel}
-          </PdfText>
-          <PdfText style={styles.wordsValue}>{model.amountInWords}</PdfText>
         </View>
 
         <View fixed style={styles.pageBorder} />

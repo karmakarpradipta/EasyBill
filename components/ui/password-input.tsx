@@ -33,6 +33,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputProps>(
               me="-1"
               color="fg.muted"
               _hover={{ color: "fg", bg: "transparent" }}
+              aria-pressed={visible}
               aria-label={
                 visible ? t.common.hidePassword : t.common.showPassword
               }

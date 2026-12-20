@@ -393,8 +393,11 @@ export function ProfileForm({ user }: { user: ProfileUser }) {
       >
         <form onSubmit={handleSubmit(onSaveProfile)} noValidate>
           <Stack gap="5">
-            <Field.Root invalid={!!errors.name}>
-              <Field.Label textStyle="md">{t.profile.nameLabel}</Field.Label>
+            <Field.Root required invalid={!!errors.name}>
+              <Field.Label textStyle="md">
+                {t.profile.nameLabel}
+                <Field.RequiredIndicator />
+              </Field.Label>
               <Input
                 size="lg"
                 type="text"

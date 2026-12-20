@@ -3,27 +3,24 @@ import { notFound } from "next/navigation";
 import { Skeleton, Stack } from "@chakra-ui/react";
 import { getBillDetail } from "@/lib/bill-form-data";
 import { getBusinessProfileSummary } from "@/lib/business-profile";
+import { UUID_REGEX } from "@/lib/pagination";
 import { requireSession } from "@/lib/session";
 import { BillPrintView } from "@/components/bill-print-view";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function BillDetailContent({
   paramsPromise,
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
-  const [, { id }, businessProfile] = await Promise.all([
-    requireSession(),
-    paramsPromise,
-    getBusinessProfileSummary(),
-  ]);
+  const [, { id }] = await Promise.all([requireSession(), paramsPromise]);
   if (!UUID_REGEX.test(id)) {
     notFound();
   }
 
-  const bill = await getBillDetail(id);
+  const [bill, businessProfile] = await Promise.all([
+    getBillDetail(id),
+    getBusinessProfileSummary(),
+  ]);
 
   if (!bill) {
     notFound();

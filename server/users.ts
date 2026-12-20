@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { eq } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { rateLimit, user } from "@/db/schema";
@@ -11,52 +11,59 @@ import { sendWelcomeEmail } from "@/lib/email";
 import { strongPasswordSchema } from "@/lib/password";
 import { deleteProfileImageObject, extractUserAvatarKey } from "@/lib/s3-client";
 import { getSession } from "@/lib/session";
+import { MAX_EMAIL_LENGTH } from "@/lib/validation";
 
 const createUserSchema = z.object({
-  name: z.string().trim().min(2, "Name must be at least 2 characters."),
-  email: z.string().trim().email("Please enter a valid email address."),
+  name: z.string().trim().min(2, "Name must be at least 2 characters.").max(120),
+  email: z
+    .string()
+    .trim()
+    .max(MAX_EMAIL_LENGTH, "Email address is too long.")
+    .email("Please enter a valid email address."),
   password: strongPasswordSchema,
 });
 
+const signInSchema = z.object({
+  email: z.string().trim().min(1).max(MAX_EMAIL_LENGTH),
+  password: z.string().min(1).max(128),
+  rememberMe: z.boolean().default(false),
+});
+
+const userIdSchema = z.string().min(1, "Invalid user ID.").max(128);
+
 const SIGN_IN_WINDOW_MS = 60_000;
 const SIGN_IN_MAX_ATTEMPTS = 8;
+const RATE_LIMIT_RETENTION_MS = 60 * 60_000;
 
 async function checkSignInRateLimit(key: string): Promise<boolean> {
   const now = Date.now();
-  const [existing] = await db
-    .select({
-      count: rateLimit.count,
-      lastRequest: rateLimit.lastRequest,
+  const [row] = await db
+    .insert(rateLimit)
+    .values({
+      id: crypto.randomUUID(),
+      key,
+      count: 1,
+      lastRequest: now,
     })
-    .from(rateLimit)
-    .where(eq(rateLimit.key, key))
-    .limit(1);
-
-  if (!existing || now - existing.lastRequest >= SIGN_IN_WINDOW_MS) {
-    await db
-      .insert(rateLimit)
-      .values({
-        id: crypto.randomUUID(),
-        key,
-        count: 1,
+    .onConflictDoUpdate({
+      target: rateLimit.key,
+      set: {
+        count: sql`CASE WHEN ${now} - ${rateLimit.lastRequest} >= ${SIGN_IN_WINDOW_MS} THEN 1 ELSE ${rateLimit.count} + 1 END`,
         lastRequest: now,
-      })
-      .onConflictDoUpdate({
-        target: rateLimit.key,
-        set: { count: 1, lastRequest: now },
+      },
+    })
+    .returning({ count: rateLimit.count });
+
+  if (Math.random() < 0.05) {
+    void db
+      .delete(rateLimit)
+      .where(lt(rateLimit.lastRequest, now - RATE_LIMIT_RETENTION_MS))
+      .catch((err) => {
+        console.error("[auth] Failed to prune rate_limit rows:", err);
       });
-    return true;
   }
 
-  if (existing.count >= SIGN_IN_MAX_ATTEMPTS) {
-    return false;
-  }
-
-  await db
-    .update(rateLimit)
-    .set({ count: existing.count + 1, lastRequest: now })
-    .where(eq(rateLimit.key, key));
-  return true;
+  return (row?.count ?? 0) <= SIGN_IN_MAX_ATTEMPTS;
 }
 
 export const signInUser = async (
@@ -64,20 +71,24 @@ export const signInUser = async (
   password: string,
   rememberMe: boolean = false,
 ): Promise<{ success: true } | { success: false; message: string }> => {
+  const parsed = signInSchema.safeParse({ email, password, rememberMe });
+  if (!parsed.success) {
+    return { success: false, message: "Invalid email or password." };
+  }
+
   const reqHeaders = await headers();
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const forwardedFor = reqHeaders.get("x-forwarded-for");
   const rawIp =
-    reqHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    reqHeaders.get("x-real-ip") ||
+    reqHeaders.get("x-real-ip")?.trim() ||
+    forwardedFor?.split(",").at(-1)?.trim() ||
     "unknown";
 
   try {
-    const [allowedByIp, allowedByEmail] = await Promise.all([
-      checkSignInRateLimit(`signin-ip:${rawIp}`),
-      normalizedEmail
-        ? checkSignInRateLimit(`signin-email:${normalizedEmail}`)
-        : Promise.resolve(true),
-    ]);
+    const allowedByIp = await checkSignInRateLimit(`signin-ip:${rawIp}`);
+    const allowedByEmail = normalizedEmail
+      ? await checkSignInRateLimit(`signin-email:${normalizedEmail}`)
+      : true;
     if (!allowedByIp || !allowedByEmail) {
       return {
         success: false,
@@ -88,8 +99,8 @@ export const signInUser = async (
     await auth.api.signInEmail({
       body: {
         email: normalizedEmail,
-        password,
-        rememberMe,
+        password: parsed.data.password,
+        rememberMe: parsed.data.rememberMe,
       },
       headers: reqHeaders,
     });
@@ -122,7 +133,7 @@ export const signOutUser = async (): Promise<
 
 /**
  * Creates a new credential user from the dashboard without modifying the
- * caller's active session, then sends a welcome email via Resend.
+ * caller's active session, then sends a welcome email.
  */
 export const createDashboardUser = async (input: {
   name: string;
@@ -179,7 +190,15 @@ export const createDashboardUser = async (input: {
         userId: createdUser.id,
       });
     } catch (linkError) {
-      await db.delete(user).where(eq(user.id, createdUser.id)).catch(() => {});
+      await db
+        .delete(user)
+        .where(eq(user.id, createdUser.id))
+        .catch((cleanupErr) => {
+          console.error(
+            "[users] Failed to roll back user row after linkAccount error:",
+            cleanupErr,
+          );
+        });
       throw linkError;
     }
 
@@ -224,7 +243,12 @@ export const deleteDashboardUser = async (
     return { success: false, message: "Unauthorized" };
   }
 
-  if (userId === session.user.id) {
+  const parsedId = userIdSchema.safeParse(userId);
+  if (!parsedId.success) {
+    return { success: false, message: "Invalid user ID." };
+  }
+
+  if (parsedId.data === session.user.id) {
     return {
       success: false,
       message: "You cannot delete your own active account.",
@@ -235,7 +259,7 @@ export const deleteDashboardUser = async (
     const [target] = await db
       .select({ id: user.id, image: user.image })
       .from(user)
-      .where(eq(user.id, userId))
+      .where(eq(user.id, parsedId.data))
       .limit(1);
 
     if (!target) {

@@ -77,7 +77,7 @@ interface BillLineFormValue {
 }
 
 interface BillFormValues {
-  billDate: string;
+  deliveryDate: string;
   customerId: string;
   notes: string;
   items: BillLineFormValue[];
@@ -155,36 +155,14 @@ const BillTotalsCard = memo(function BillTotalsCard({
   return (
     <Card.Root variant="outline" bg="bg.panel">
       <Card.Body>
-        <Stack gap="2">
-          <HStack justify="space-between" gap="3">
-            <Text textStyle="sm" color="fg.muted">
-              {t.bills.subtotalLabel}
-            </Text>
-            <Text textStyle="sm" fontWeight="medium">
-              {formatInr(totals.subtotal)}
-            </Text>
-          </HStack>
-          {Number(totals.totalDiscount) > 0 && (
-            <HStack justify="space-between" gap="3">
-              <Text textStyle="sm" color="fg.muted">
-                {t.bills.itemDiscountsLabel}
-              </Text>
-              <Text textStyle="sm" fontWeight="medium" color="fg.success">
-                -{formatInr(totals.totalDiscount)}
-              </Text>
-            </HStack>
-          )}
-          <Box borderTopWidth="1px" borderColor="border" pt="2">
-            <HStack justify="space-between" gap="3">
-              <Text textStyle="xl" fontWeight="semibold">
-                {t.bills.grandTotalLabel}
-              </Text>
-              <Text textStyle="xl" fontWeight="bold">
-                {formatInr(totals.totalAmount)}
-              </Text>
-            </HStack>
-          </Box>
-        </Stack>
+        <HStack justify="space-between" gap="3">
+          <Text textStyle="xl" fontWeight="semibold">
+            {t.bills.grandTotalLabel}
+          </Text>
+          <Text textStyle="xl" fontWeight="bold">
+            {formatInr(totals.totalAmount)}
+          </Text>
+        </HStack>
       </Card.Body>
     </Card.Root>
   );
@@ -886,7 +864,7 @@ export function BillForm({
   const schema = useMemo(
     () =>
       z.object({
-        billDate: z.string().min(1, t.validation.billDateRequired),
+        deliveryDate: z.string().min(1, t.validation.deliveryDateRequired),
         customerId: z.string().min(1, t.validation.billCustomerRequired),
         notes: z.string().trim().max(500, t.validation.billNotesMax),
         items: z
@@ -927,7 +905,7 @@ export function BillForm({
 
   const initialValues: BillFormValues = existingBill
     ? {
-        billDate: existingBill.billDate,
+        deliveryDate: existingBill.deliveryDate,
         customerId: existingBill.customerId,
         notes: existingBill.notes ?? "",
         items: [
@@ -952,7 +930,7 @@ export function BillForm({
         ],
       }
     : {
-        billDate: options.todayDate,
+        deliveryDate: options.todayDate,
         customerId: "",
         notes: "",
         items: [buildEmptyLine()],
@@ -1059,7 +1037,7 @@ export function BillForm({
     const submitItems = values.items.filter((item) => !isEmptyBillRow(item));
 
     const payload = {
-      billDate: values.billDate,
+      deliveryDate: values.deliveryDate,
       customerId: values.customerId,
       notes: values.notes,
       items: submitItems.map((item) => {
@@ -1144,12 +1122,13 @@ export function BillForm({
             }}
           >
             <SimpleGrid columns={{ base: 1, lg: 3 }} gap="4">
-              <Field.Root invalid={!!errors.billDate}>
+              <Field.Root required invalid={!!errors.deliveryDate}>
                 <Field.Label textStyle="md">
-                  {t.bills.billDateLabel}
+                  {t.bills.deliveryDateLabel}
+                  <Field.RequiredIndicator />
                 </Field.Label>
                 <Controller
-                  name="billDate"
+                  name="deliveryDate"
                   control={control}
                   render={({ field }) => (
                     <SingleDatePicker
@@ -1157,12 +1136,12 @@ export function BillForm({
                       onValueChange={field.onChange}
                       placeholder={t.bills.selectDatePlaceholder}
                       clearable={false}
-                      invalid={!!errors.billDate}
+                      invalid={!!errors.deliveryDate}
                     />
                   )}
                 />
                 <Field.ErrorText textStyle="sm">
-                  {errors.billDate?.message}
+                  {errors.deliveryDate?.message}
                 </Field.ErrorText>
               </Field.Root>
 
@@ -1194,9 +1173,10 @@ export function BillForm({
                 />
               </Field.Root>
 
-              <Field.Root invalid={!!errors.customerId}>
+              <Field.Root required invalid={!!errors.customerId}>
                 <Field.Label textStyle="md">
                   {t.bills.customerLabel}
+                  <Field.RequiredIndicator />
                 </Field.Label>
                 <Controller
                   name="customerId"
@@ -1312,7 +1292,15 @@ export function BillForm({
             </Button>
           ) : (
             <Button asChild variant="outline" size="lg">
-              <NextLink href="/dashboard/bills">{t.common.cancel}</NextLink>
+              <NextLink
+                href={
+                  existingBill
+                    ? `/dashboard/bills/${existingBill.id}`
+                    : "/dashboard/bills"
+                }
+              >
+                {t.common.cancel}
+              </NextLink>
             </Button>
           )}
           <Box>

@@ -5,8 +5,6 @@ import {
   count,
   desc,
   eq,
-  gte,
-  lte,
   or,
   sql,
   type SQL,
@@ -33,7 +31,8 @@ export const BILLS_INFINITE_PAGE_SIZE = 20;
 export interface BillListRow {
   id: string;
   billNumber: string;
-  billDateLabel: string;
+  deliveryDate: string;
+  deliveryDateLabel: string;
   customerName: string;
   customerPhone: string | null;
   marketName: string;
@@ -50,15 +49,14 @@ export interface BillFilterMarket {
 
 export interface ParsedBillsFilterParams {
   q: string;
-  fromDate: string;
-  toDate: string;
+  deliveryDate: string;
   marketId: string;
 }
 
 const cursorPayloadSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("active"),
-    billDate: z
+    deliveryDate: z
       .string()
       .regex(ISO_DATE_REGEX)
       .refine((v) => isValidCalendarDate(v), "Invalid date"),
@@ -110,29 +108,20 @@ function readSingleParam(val: string | string[] | undefined): string {
 }
 
 /**
- * Normalizes `?q=&from=&to=&market=` search params for Bills and Trash lists.
- * If both `from` and `to` are valid and inverted, they are sorted chronologically.
+ * Normalizes `?q=&date=&market=` search params for Bills lists.
  */
 export function parseBillsFilterParams(
   rawParams: Record<string, string | string[] | undefined>,
 ): ParsedBillsFilterParams {
   const q = readSingleParam(rawParams.q).trim();
-  const rawFrom = readSingleParam(rawParams.from).trim();
-  const rawTo = readSingleParam(rawParams.to).trim();
+  const rawDate = readSingleParam(rawParams.date).trim();
   const rawMarket = readSingleParam(rawParams.market).trim();
 
-  let fromDate =
-    ISO_DATE_REGEX.test(rawFrom) && isValidCalendarDate(rawFrom) ? rawFrom : "";
-  let toDate =
-    ISO_DATE_REGEX.test(rawTo) && isValidCalendarDate(rawTo) ? rawTo : "";
-
-  if (fromDate && toDate && fromDate > toDate) {
-    [fromDate, toDate] = [toDate, fromDate];
-  }
-
+  const deliveryDate =
+    ISO_DATE_REGEX.test(rawDate) && isValidCalendarDate(rawDate) ? rawDate : "";
   const marketId = UUID_REGEX.test(rawMarket) ? rawMarket : "";
 
-  return { q, fromDate, toDate, marketId };
+  return { q, deliveryDate, marketId };
 }
 
 /**
@@ -141,8 +130,7 @@ export function parseBillsFilterParams(
  */
 export async function queryBillsPage(input: {
   q: string;
-  fromDate: string;
-  toDate: string;
+  deliveryDate: string;
   marketId: string;
   trashed: boolean;
   cursor?: string | null;
@@ -171,11 +159,8 @@ export async function queryBillsPage(input: {
   if (searchClause) {
     filters.push(searchClause);
   }
-  if (input.fromDate) {
-    filters.push(gte(bills.billDate, input.fromDate));
-  }
-  if (input.toDate) {
-    filters.push(lte(bills.billDate, input.toDate));
+  if (input.deliveryDate) {
+    filters.push(eq(bills.deliveryDate, input.deliveryDate));
   }
   if (input.marketId) {
     filters.push(eq(bills.marketId, input.marketId));
@@ -186,13 +171,13 @@ export async function queryBillsPage(input: {
   if (parsedCursor) {
     if (parsedCursor.mode === "active") {
       const cursorClause = or(
-        sql`${bills.billDate} < ${parsedCursor.billDate}::date`,
+        sql`${bills.deliveryDate} < ${parsedCursor.deliveryDate}::date`,
         and(
-          sql`${bills.billDate} = ${parsedCursor.billDate}::date`,
+          sql`${bills.deliveryDate} = ${parsedCursor.deliveryDate}::date`,
           sql`${bills.createdAt} < ${parsedCursor.createdAt}::timestamp`,
         ),
         and(
-          sql`${bills.billDate} = ${parsedCursor.billDate}::date`,
+          sql`${bills.deliveryDate} = ${parsedCursor.deliveryDate}::date`,
           sql`${bills.createdAt} = ${parsedCursor.createdAt}::timestamp`,
           sql`${bills.id} < ${parsedCursor.id}::uuid`,
         ),
@@ -219,7 +204,7 @@ export async function queryBillsPage(input: {
     .select({
       id: bills.id,
       billNumber: bills.billNumber,
-      billDate: bills.billDate,
+      deliveryDate: bills.deliveryDate,
       customerName: bills.customerName,
       customerNameBn: bills.customerNameBn,
       customerPhone: bills.customerPhone,
@@ -236,7 +221,7 @@ export async function queryBillsPage(input: {
     .orderBy(
       ...(input.trashed
         ? [desc(trashSortCol), desc(bills.createdAt), desc(bills.id)]
-        : [desc(bills.billDate), desc(bills.createdAt), desc(bills.id)]),
+        : [desc(bills.deliveryDate), desc(bills.createdAt), desc(bills.id)]),
     )
     .limit(limit + 1);
 
@@ -255,7 +240,7 @@ export async function queryBillsPage(input: {
           })
         : encodeCursor({
             mode: "active",
-            billDate: lastRow.billDate,
+            deliveryDate: lastRow.deliveryDate,
             createdAt: lastRow.createdAtText,
             id: lastRow.id,
           })
@@ -265,7 +250,8 @@ export async function queryBillsPage(input: {
     items: pageRows.map((row) => ({
       id: row.id,
       billNumber: row.billNumber,
-      billDateLabel: formatDate(`${row.billDate}T00:00:00Z`, input.lang),
+      deliveryDate: row.deliveryDate,
+      deliveryDateLabel: formatDate(`${row.deliveryDate}T00:00:00Z`, input.lang),
       customerName: getLocalizedName(row.customerName, row.customerNameBn, input.lang),
       customerPhone: row.customerPhone ?? null,
       marketName: getLocalizedName(row.marketName, row.marketNameBn, input.lang),

@@ -9,6 +9,7 @@ import {
   Alert,
   Box,
   Button,
+  chakra,
   Dialog,
   Field,
   HStack,
@@ -31,6 +32,7 @@ import {
   formatMessage,
   getAlternateNameKeyword,
   getLocalizedName,
+  getLocalizedOptionalText,
 } from "@/lib/i18n";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -57,6 +59,7 @@ interface CustomerFormValues {
   phone: string;
   email: string;
   address: string;
+  addressBn: string;
 }
 
 export function CustomersManager({
@@ -130,6 +133,7 @@ export function CustomersManager({
             t.validation.invalidEmail,
           ),
         address: z.string().trim().max(500, t.validation.addressMax),
+        addressBn: z.string().trim().max(500, t.validation.addressBnMax),
       }),
     [t.validation],
   );
@@ -149,6 +153,7 @@ export function CustomersManager({
       phone: "",
       email: "",
       address: "",
+      addressBn: "",
     },
   });
 
@@ -177,6 +182,7 @@ export function CustomersManager({
       phone: "",
       email: "",
       address: "",
+      addressBn: "",
     });
     setIsFormOpen(true);
   }
@@ -191,6 +197,7 @@ export function CustomersManager({
       phone: item.phone ?? "",
       email: item.email ?? "",
       address: item.address ?? "",
+      addressBn: item.addressBn ?? "",
     });
     setIsFormOpen(true);
   }
@@ -370,7 +377,11 @@ export function CustomersManager({
                     </Table.Cell>
                     <Table.Cell maxW="xs">
                       <Text textStyle="lg" color="fg.muted" lineClamp={2}>
-                        {item.address || "—"}
+                        {getLocalizedOptionalText(
+                          item.address,
+                          item.addressBn,
+                          language,
+                        ) || "—"}
                       </Text>
                     </Table.Cell>
                     <Table.Cell textAlign="end">
@@ -422,7 +433,7 @@ export function CustomersManager({
         onOpenChange={(details) => handleFormOpenChange(details.open)}
         placement="center"
         scrollBehavior="inside"
-        size="md"
+        size="lg"
       >
         <Portal>
           <Dialog.Backdrop />
@@ -454,7 +465,14 @@ export function CustomersManager({
                 </Tooltip>
               </Dialog.Header>
 
-              <form onSubmit={handleSubmit(onSubmit)} noValidate>
+              <chakra.form
+                display="flex"
+                flexDirection="column"
+                flex="1 1 auto"
+                minH="0"
+                onSubmit={handleSubmit(onSubmit)}
+                noValidate
+              >
                 <Dialog.Body px="6" py="6">
                   <Stack gap="5">
                     {hasNoSelectableMarkets && (
@@ -466,9 +484,10 @@ export function CustomersManager({
                       </Alert.Root>
                     )}
 
-                    <Field.Root invalid={!!errors.marketId}>
+                    <Field.Root required invalid={!!errors.marketId}>
                       <Field.Label textStyle="md">
                         {t.customers.marketLabel}
+                        <Field.RequiredIndicator />
                       </Field.Label>
                       <Controller
                         name="marketId"
@@ -491,38 +510,42 @@ export function CustomersManager({
                       </Field.ErrorText>
                     </Field.Root>
 
-                    <Field.Root invalid={!!errors.name}>
-                      <Field.Label textStyle="md">
-                        {t.customers.nameLabel}
-                      </Field.Label>
-                      <Input
-                        size="lg"
-                        type="text"
-                        placeholder={t.customers.namePlaceholder}
-                        {...register("name")}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.name?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
+                    <SimpleGrid
+                      columns={{ base: 1, sm: 2 }}
+                      gap="4"
+                      alignItems="start"
+                    >
+                      <Field.Root required invalid={!!errors.name}>
+                        <Field.Label textStyle="md">
+                          {t.customers.nameLabel}
+                          <Field.RequiredIndicator />
+                        </Field.Label>
+                        <Input
+                          size="lg"
+                          type="text"
+                          placeholder={t.customers.namePlaceholder}
+                          {...register("name")}
+                        />
+                        <Field.ErrorText textStyle="sm">
+                          {errors.name?.message}
+                        </Field.ErrorText>
+                      </Field.Root>
 
-                    <Field.Root invalid={!!errors.nameBn}>
-                      <Field.Label textStyle="md">
-                        {t.common.nameBnLabel}
-                      </Field.Label>
-                      <Input
-                        size="lg"
-                        type="text"
-                        placeholder={t.common.nameBnPlaceholder}
-                        {...register("nameBn")}
-                      />
-                      <Field.HelperText textStyle="xs">
-                        {t.common.nameBnHelper}
-                      </Field.HelperText>
-                      <Field.ErrorText textStyle="sm">
-                        {errors.nameBn?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
+                      <Field.Root invalid={!!errors.nameBn}>
+                        <Field.Label textStyle="md">
+                          {t.common.nameBnLabel}
+                        </Field.Label>
+                        <Input
+                          size="lg"
+                          type="text"
+                          placeholder={t.common.nameBnPlaceholder}
+                          {...register("nameBn")}
+                        />
+                        <Field.ErrorText textStyle="sm">
+                          {errors.nameBn?.message}
+                        </Field.ErrorText>
+                      </Field.Root>
+                    </SimpleGrid>
 
                     <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
                       <Field.Root invalid={!!errors.phone}>
@@ -556,20 +579,41 @@ export function CustomersManager({
                       </Field.Root>
                     </SimpleGrid>
 
-                    <Field.Root invalid={!!errors.address}>
-                      <Field.Label textStyle="md">
-                        {t.customers.addressLabel}
-                      </Field.Label>
-                      <Textarea
-                        size="lg"
-                        rows={2}
-                        placeholder={t.customers.addressPlaceholder}
-                        {...register("address")}
-                      />
-                      <Field.ErrorText textStyle="sm">
-                        {errors.address?.message}
-                      </Field.ErrorText>
-                    </Field.Root>
+                    <SimpleGrid
+                      columns={{ base: 1, sm: 2 }}
+                      gap="4"
+                      alignItems="start"
+                    >
+                      <Field.Root invalid={!!errors.address}>
+                        <Field.Label textStyle="md">
+                          {t.customers.addressLabel}
+                        </Field.Label>
+                        <Textarea
+                          size="lg"
+                          rows={2}
+                          placeholder={t.customers.addressPlaceholder}
+                          {...register("address")}
+                        />
+                        <Field.ErrorText textStyle="sm">
+                          {errors.address?.message}
+                        </Field.ErrorText>
+                      </Field.Root>
+
+                      <Field.Root invalid={!!errors.addressBn}>
+                        <Field.Label textStyle="md">
+                          {t.customers.addressBnLabel}
+                        </Field.Label>
+                        <Textarea
+                          size="lg"
+                          rows={2}
+                          placeholder={t.customers.addressBnPlaceholder}
+                          {...register("addressBn")}
+                        />
+                        <Field.ErrorText textStyle="sm">
+                          {errors.addressBn?.message}
+                        </Field.ErrorText>
+                      </Field.Root>
+                    </SimpleGrid>
 
                     {formError && (
                       <Alert.Root status="error" size="md">
@@ -586,6 +630,7 @@ export function CustomersManager({
                   borderTopWidth="1px"
                   justifyContent="flex-end"
                   gap="3"
+                  flexShrink={0}
                 >
                   <Button
                     type="button"
@@ -605,7 +650,7 @@ export function CustomersManager({
                     {editingCustomer ? t.common.save : t.customers.createButton}
                   </Button>
                 </Dialog.Footer>
-              </form>
+              </chakra.form>
             </Dialog.Content>
           </Dialog.Positioner>
         </Portal>

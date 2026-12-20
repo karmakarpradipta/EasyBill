@@ -7,6 +7,7 @@ import { db } from "@/db/drizzle";
 import { products, units } from "@/db/schema";
 import { getPgErrorCode } from "@/lib/db-errors";
 import { getSession } from "@/lib/session";
+import { normalizeOptionalText } from "@/lib/validation";
 
 const unitFieldsSchema = z.object({
   name: z
@@ -39,21 +40,17 @@ const deleteUnitSchema = z.object({
 
 function revalidateUnitPaths() {
   updateTag("units");
+  updateTag("products");
   updateTag("dashboard-overview");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/units");
-  revalidatePath("/dashboard/products");
-  revalidatePath("/dashboard/bills/new");
-  revalidatePath("/dashboard/bills/loadsheet");
+  revalidatePath("/dashboard/products", "layout");
+  revalidatePath("/dashboard/rates");
+  revalidatePath("/dashboard/bills", "layout");
   revalidatePath("/dashboard/trash");
 }
 
 type ActionResult = { success: true } | { success: false; message: string };
-
-function normalizeSymbol(value?: string | null): string | null {
-  const trimmed = value?.trim() ?? "";
-  return trimmed.length > 0 ? trimmed : null;
-}
 
 export async function createUnit(input: {
   name: string;
@@ -75,8 +72,8 @@ export async function createUnit(input: {
   try {
     await db.insert(units).values({
       name: parsed.data.name,
-      symbol: normalizeSymbol(parsed.data.symbol),
-      nameBn: normalizeSymbol(parsed.data.nameBn),
+      symbol: normalizeOptionalText(parsed.data.symbol),
+      nameBn: normalizeOptionalText(parsed.data.nameBn),
       allowDecimal: parsed.data.allowDecimal,
     });
     revalidateUnitPaths();
@@ -88,6 +85,7 @@ export async function createUnit(input: {
         message: "A unit with this name already exists.",
       };
     }
+    console.error("[units] Failed to create unit:", error);
     return { success: false, message: "Could not create unit." };
   }
 }
@@ -115,8 +113,8 @@ export async function updateUnit(input: {
       .update(units)
       .set({
         name: parsed.data.name,
-        symbol: normalizeSymbol(parsed.data.symbol),
-        nameBn: normalizeSymbol(parsed.data.nameBn),
+        symbol: normalizeOptionalText(parsed.data.symbol),
+        nameBn: normalizeOptionalText(parsed.data.nameBn),
         allowDecimal: parsed.data.allowDecimal,
       })
       .where(and(eq(units.id, parsed.data.id), eq(units.isSoftDeleted, false)))

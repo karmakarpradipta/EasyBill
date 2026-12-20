@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { Skeleton, Stack } from "@chakra-ui/react";
 import { normalizeLanguage } from "@/lib/i18n";
-import { UUID_REGEX } from "@/lib/loadsheet-data";
+import { UUID_REGEX } from "@/lib/pagination";
 import {
   getProductDetail,
   getProductFormUnits,

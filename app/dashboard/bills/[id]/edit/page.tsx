@@ -3,22 +3,19 @@ import { notFound, redirect } from "next/navigation";
 import { Skeleton, Stack } from "@chakra-ui/react";
 import { getBillDetail, getBillFormOptions } from "@/lib/bill-form-data";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { UUID_REGEX } from "@/lib/pagination";
 import { requireSession } from "@/lib/session";
 import { BillForm } from "@/components/forms/bill-form";
 import { PageHeader, PageShell } from "@/components/ui/page-header";
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function EditBillContent({
   paramsPromise,
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
-  const [session, { id }, options] = await Promise.all([
+  const [session, { id }] = await Promise.all([
     requireSession(),
     paramsPromise,
-    getBillFormOptions(),
   ]);
   if (!UUID_REGEX.test(id)) {
     notFound();
@@ -33,6 +30,7 @@ async function EditBillContent({
     redirect(`/dashboard/bills/${bill.id}`);
   }
 
+  const options = await getBillFormOptions();
   const t = getMessages(session.user.language);
 
   return (
@@ -42,7 +40,7 @@ async function EditBillContent({
           title={formatMessage(t.bills.editTitle, {
             billNumber: bill.billNumber,
           })}
-          backHref="/dashboard/bills"
+          backHref={`/dashboard/bills/${bill.id}`}
           backLabel={t.common.back}
         />
       }

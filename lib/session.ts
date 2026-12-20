@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { io } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -17,6 +18,7 @@ function isUnauthorizedApiError(error: unknown): boolean {
  * errors into plain `Error` instances safe for RSC serialization.
  */
 export async function getSessionFromHeaders(requestHeaders: Headers) {
+  await io();
   try {
     return await auth.api.getSession({
       headers: requestHeaders,

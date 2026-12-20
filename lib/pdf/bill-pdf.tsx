@@ -63,7 +63,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 10.5,
     fontWeight: 700,
-    letterSpacing: 1,
     textAlign: "center",
     color: TEXT_BLACK,
   },
@@ -71,7 +70,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 8,
     fontWeight: 700,
-    letterSpacing: 0.4,
     textAlign: "right",
     color: TEXT_BLACK,
   },
@@ -82,8 +80,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0.75,
     borderBottomColor: BORDER_INNER,
     gap: 1.5,
-    maxHeight: 82,
-    overflow: "hidden",
   },
   businessName: {
     fontSize: 13,
@@ -142,14 +138,11 @@ const styles = StyleSheet.create({
     fontSize: 8.2,
     fontWeight: 700,
     flexShrink: 0,
-    letterSpacing: 0.2,
     color: TEXT_BLACK,
   },
   sectionLabel: {
     fontSize: 8,
     fontWeight: 700,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
     color: TEXT_BLACK,
   },
   customerName: {
@@ -309,8 +302,6 @@ const styles = StyleSheet.create({
   footerRow: {
     flexDirection: "row",
     minHeight: 54,
-    maxHeight: 84,
-    overflow: "hidden",
     borderTopWidth: 0.75,
     borderTopColor: BORDER_INNER,
     backgroundColor: "#FFFFFF",
@@ -459,7 +450,7 @@ function BillPdfCopyPage({
                     {copy.bills.dateLabel}
                   </PdfText>
                   <PdfText style={styles.metaVal}>
-                    {model.formattedBillDate}
+                    {model.formattedDeliveryDate}
                   </PdfText>
                 </View>
                 <View style={styles.metaLine}>

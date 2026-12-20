@@ -56,7 +56,7 @@ import {
 } from "@/lib/pdf/browser-actions";
 import { useLanguage } from "@/components/language-provider";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { RangeDatePicker } from "@/components/ui/date-picker";
+import { SingleDatePicker } from "@/components/ui/date-picker";
 import {
   InfiniteScrollFooter,
   useInfiniteList,
@@ -86,8 +86,7 @@ export function BillsListView({
   initialHasMore,
   markets,
   query,
-  fromDate,
-  toDate,
+  deliveryDate,
   selectedMarketId,
 }: {
   mode: BillsListMode;
@@ -96,8 +95,7 @@ export function BillsListView({
   initialHasMore: boolean;
   markets: BillFilterMarket[];
   query: string;
-  fromDate: string;
-  toDate: string;
+  deliveryDate: string;
   selectedMarketId: string;
 }) {
   const router = useRouter();
@@ -107,7 +105,7 @@ export function BillsListView({
   const [, startTransition] = useTransition();
 
   const isTrash = mode === "trash";
-  const filterKey = `${mode}|${query}|${fromDate}|${toDate}|${selectedMarketId}`;
+  const filterKey = `${mode}|${query}|${deliveryDate}|${selectedMarketId}`;
 
   const {
     items: loadedBills,
@@ -124,8 +122,7 @@ export function BillsListView({
     apiPath: "/api/bills",
     queryParams: {
       q: query,
-      from: fromDate,
-      to: toDate,
+      date: deliveryDate,
       market: selectedMarketId,
       ...(isTrash ? { trashed: "1" } : {}),
     },
@@ -340,7 +337,34 @@ export function BillsListView({
   function handleGenerateLoadsheet() {
     const ids = getOrderedSelectedIds();
     if (ids.length === 0) return;
-    router.push(`/dashboard/bills/loadsheet?ids=${ids.join(",")}`);
+
+    const loadedBillMap = new Map(loadedBills.map((bill) => [bill.id, bill]));
+    if (ids.some((id) => !loadedBillMap.has(id))) {
+      toaster.create({
+        title: t.loadsheet.singleDateOnlyError,
+        type: "error",
+      });
+      return;
+    }
+
+    const selectedDateSet = new Set(
+      ids.map((id) => loadedBillMap.get(id)!.deliveryDate),
+    );
+    if (selectedDateSet.size > 1) {
+      toaster.create({
+        title: t.loadsheet.singleDateOnlyError,
+        type: "error",
+      });
+      return;
+    }
+
+    const singleDate = Array.from(selectedDateSet)[0] || deliveryDate || "";
+    const params = new URLSearchParams();
+    if (singleDate) {
+      params.set("date", singleDate);
+    }
+    params.set("ids", ids.join(","));
+    router.push(`/dashboard/bills/loadsheet?${params.toString()}`);
   }
 
   async function handlePrintBills() {
@@ -426,8 +450,7 @@ export function BillsListView({
 
   const hasFilters =
     query.length > 0 ||
-    fromDate.length > 0 ||
-    toDate.length > 0 ||
+    deliveryDate.length > 0 ||
     selectedMarketId.length > 0;
 
   const marketItems = useMemo<SearchableComboboxItem[]>(
@@ -498,33 +521,20 @@ export function BillsListView({
       <ListToolbar
         initialQuery={query}
         hasExtraFilters={
-          fromDate.length > 0 ||
-          toDate.length > 0 ||
+          deliveryDate.length > 0 ||
           selectedMarketId.length > 0
         }
-        extraParamKeysToClear={["from", "to", "market"]}
+        extraParamKeysToClear={["date", "market"]}
         extraFilters={
           <>
-            <Box w={{ base: "full", md: "80", xl: "84" }} maxW="full">
-              <RangeDatePicker
-                fromDate={fromDate}
-                toDate={toDate}
-                onValueChange={(nextRange) =>
-                  replaceSearchParams({
-                    from: nextRange.from,
-                    to: nextRange.to,
-                  })
+            <Box w={{ base: "full", sm: "52", xl: "56" }} maxW="full">
+              <SingleDatePicker
+                value={deliveryDate}
+                onValueChange={(nextDate) =>
+                  replaceSearchParams({ date: nextDate })
                 }
-                fromPlaceholder={t.bills.dateFromPlaceholder}
-                toPlaceholder={t.bills.dateToPlaceholder}
-                presetLabels={{
-                  last7Days: t.bills.presetLast7Days,
-                  last30Days: t.bills.presetLast30Days,
-                  thisMonth: t.bills.presetThisMonth,
-                  lastMonth: t.bills.presetLastMonth,
-                  thisYear: t.bills.presetThisYear,
-                  lastYear: t.bills.presetLastYear,
-                }}
+                placeholder={t.bills.selectDatePlaceholder}
+                clearable
                 inputBg="bg.panel"
                 ariaLabel={t.bills.colDate}
               />
@@ -649,7 +659,7 @@ export function BillsListView({
                       </Table.Cell>
                       <Table.Cell>
                         <Text textStyle="lg" color="fg.muted">
-                          {item.billDateLabel}
+                          {item.deliveryDateLabel}
                         </Text>
                       </Table.Cell>
                       <Table.Cell>
@@ -679,25 +689,27 @@ export function BillsListView({
                       <Table.Cell textAlign="end">
                         <Menu.Root positioning={{ placement: "bottom-end" }}>
                           <Tooltip content={t.common.actions}>
-                            <Menu.Trigger asChild>
-                              <IconButton
-                                type="button"
-                                variant="ghost"
-                                size="md"
-                                aria-label={t.common.actions}
-                                disabled={
-                                  restoringId === item.id ||
-                                  downloadingBillId === item.id
-                                }
-                              >
-                                {restoringId === item.id ||
-                                downloadingBillId === item.id ? (
-                                  <Spinner size="xs" />
-                                ) : (
-                                  <EllipsisVertical size={16} />
-                                )}
-                              </IconButton>
-                            </Menu.Trigger>
+                            <Box as="span" display="inline-flex">
+                              <Menu.Trigger asChild>
+                                <IconButton
+                                  type="button"
+                                  variant="ghost"
+                                  size="md"
+                                  aria-label={t.common.actions}
+                                  disabled={
+                                    restoringId === item.id ||
+                                    downloadingBillId === item.id
+                                  }
+                                >
+                                  {restoringId === item.id ||
+                                  downloadingBillId === item.id ? (
+                                    <Spinner size="xs" />
+                                  ) : (
+                                    <EllipsisVertical size={16} />
+                                  )}
+                                </IconButton>
+                              </Menu.Trigger>
+                            </Box>
                           </Tooltip>
                           <Portal>
                             <Menu.Positioner>
@@ -734,7 +746,7 @@ export function BillsListView({
                                   <>
                                     <Menu.Item
                                       value="download"
-                                      disabled={downloadingBillId === item.id}
+                                      disabled={downloadingBillId !== null}
                                       onClick={() =>
                                         void handleDownloadBillPdf(item.id)
                                       }
@@ -955,7 +967,7 @@ export function BillsListView({
                     onClick={() =>
                       setConfirmState({
                         kind: "permanent-delete-bulk",
-                        ids: Array.from(selectedIds),
+                        ids: getOrderedSelectedIds(),
                       })
                     }
                   >

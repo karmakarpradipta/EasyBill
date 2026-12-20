@@ -367,25 +367,34 @@ export function UniversalTrashManager({
 
   async function executeRestore(refs: TrashItemRef[]) {
     setIsMutating(true);
-    const res = await restoreTrashItems(refs);
-    setIsMutating(false);
+    try {
+      const res = await restoreTrashItems(refs);
 
-    if (!res.success) {
+      if (!res.success) {
+        toaster.create({
+          title: t.trash.restoreFailedTitle,
+          description: res.message,
+          type: "error",
+        });
+        return;
+      }
+
+      toaster.create({
+        title: formatMessage(t.trash.restoredToast, { count: res.count }),
+        type: "success",
+      });
+      setCheckedValue([]);
+      setConfirmState(null);
+      router.refresh();
+    } catch {
       toaster.create({
         title: t.trash.restoreFailedTitle,
-        description: res.message,
+        description: t.common.errorDescription,
         type: "error",
       });
-      return;
+    } finally {
+      setIsMutating(false);
     }
-
-    toaster.create({
-      title: formatMessage(t.trash.restoredToast, { count: res.count }),
-      type: "success",
-    });
-    setCheckedValue([]);
-    setConfirmState(null);
-    router.refresh();
   }
 
   function handleRestoreRequest(nodes: TrashTreeNode[], singleTitle?: string) {
@@ -418,14 +427,31 @@ export function UniversalTrashManager({
   ) {
     if (refs.length === 0) return;
     setIsLoadingPreview(true);
-    const impact = await previewTrashPermanentDelete(refs);
-    setIsLoadingPreview(false);
-    setConfirmState({
-      kind: "delete-items",
-      items: refs,
-      singleTitle,
-      impact,
-    });
+    try {
+      const impact = await previewTrashPermanentDelete(refs);
+      if ("error" in impact && impact.error) {
+        toaster.create({
+          title: t.trash.permanentDeleteFailedTitle,
+          description: impact.error,
+          type: "error",
+        });
+        return;
+      }
+      setConfirmState({
+        kind: "delete-items",
+        items: refs,
+        singleTitle,
+        impact,
+      });
+    } catch {
+      toaster.create({
+        title: t.trash.permanentDeleteFailedTitle,
+        description: t.common.errorDescription,
+        type: "error",
+      });
+    } finally {
+      setIsLoadingPreview(false);
+    }
   }
 
   async function handleConfirmModal() {
@@ -437,10 +463,31 @@ export function UniversalTrashManager({
     }
 
     setIsMutating(true);
+    try {
+      if (confirmState.kind === "empty-trash") {
+        const res = await emptyUniversalTrash();
+        if (!res.success) {
+          toaster.create({
+            title: t.trash.permanentDeleteFailedTitle,
+            description: res.message,
+            type: "error",
+          });
+          return;
+        }
+        toaster.create({
+          title: formatMessage(t.trash.emptyTrashSuccessToast, {
+            count: res.count,
+          }),
+          type: "success",
+        });
+        setCheckedValue([]);
+        setConfirmState(null);
+        router.refresh();
+        return;
+      }
 
-    if (confirmState.kind === "empty-trash") {
-      const res = await emptyUniversalTrash();
-      setIsMutating(false);
+      const res = await permanentDeleteTrashItems(confirmState.items);
+
       if (!res.success) {
         toaster.create({
           title: t.trash.permanentDeleteFailedTitle,
@@ -449,42 +496,28 @@ export function UniversalTrashManager({
         });
         return;
       }
+
       toaster.create({
-        title: formatMessage(t.trash.emptyTrashSuccessToast, {
-          count: res.count,
-        }),
+        title:
+          confirmState.items.length === 1
+            ? t.trash.permanentDeletedSingleToast
+            : formatMessage(t.trash.permanentDeletedBulkToast, {
+                count: res.count,
+              }),
         type: "success",
       });
       setCheckedValue([]);
       setConfirmState(null);
       router.refresh();
-      return;
-    }
-
-    const res = await permanentDeleteTrashItems(confirmState.items);
-    setIsMutating(false);
-
-    if (!res.success) {
+    } catch {
       toaster.create({
         title: t.trash.permanentDeleteFailedTitle,
-        description: res.message,
+        description: t.common.errorDescription,
         type: "error",
       });
-      return;
+    } finally {
+      setIsMutating(false);
     }
-
-    toaster.create({
-      title:
-        confirmState.items.length === 1
-          ? t.trash.permanentDeletedSingleToast
-          : formatMessage(t.trash.permanentDeletedBulkToast, {
-              count: res.count,
-            }),
-      type: "success",
-    });
-    setCheckedValue([]);
-    setConfirmState(null);
-    router.refresh();
   }
 
   function renderRowTitleAndBadges(node: TrashTreeNode) {
@@ -858,17 +891,19 @@ export function UniversalTrashManager({
                   const rowMenu = (
                     <Menu.Root positioning={{ placement: "bottom-end" }}>
                       <Tooltip content={t.common.actions}>
-                        <Menu.Trigger asChild>
-                          <IconButton
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t.common.actions}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <EllipsisVertical size={16} />
-                          </IconButton>
-                        </Menu.Trigger>
+                        <Box as="span" display="inline-flex">
+                          <Menu.Trigger asChild>
+                            <IconButton
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={t.common.actions}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <EllipsisVertical size={16} />
+                            </IconButton>
+                          </Menu.Trigger>
+                        </Box>
                       </Tooltip>
                       <Portal>
                         <Menu.Positioner>
@@ -1020,7 +1055,12 @@ export function UniversalTrashManager({
       >
         <Portal>
           <ActionBar.Positioner>
-            <ActionBar.Content>
+            <ActionBar.Content
+              flexWrap="wrap"
+              maxW="calc(100vw - 2rem)"
+              justifyContent="center"
+              gap="2"
+            >
               <ActionBar.SelectionTrigger>
                 {formatMessage(t.bills.selectedCountLabel, {
                   count: selectedTopNodes.length,

@@ -45,7 +45,8 @@ function revalidateAllDashboardPaths() {
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/bills", "layout");
   revalidatePath("/dashboard/customers");
-  revalidatePath("/dashboard/products");
+  revalidatePath("/dashboard/products", "layout");
+  revalidatePath("/dashboard/rates");
   revalidatePath("/dashboard/units");
   revalidatePath("/dashboard/markets");
   revalidatePath("/dashboard/trash");
@@ -72,6 +73,7 @@ export async function previewTrashPermanentDelete(items: TrashItemRef[]) {
       cascadeCustomersCount: 0,
       cascadeProductsCount: 0,
       cascadeBillsCount: 0,
+      error: "Unauthorized" as const,
     };
   }
   const unique = dedupeTrashRefs(items);
@@ -82,6 +84,7 @@ export async function previewTrashPermanentDelete(items: TrashItemRef[]) {
       cascadeCustomersCount: 0,
       cascadeProductsCount: 0,
       cascadeBillsCount: 0,
+      error: "Invalid selection." as const,
     };
   }
   return getPermanentDeleteImpact(parsed.data);
@@ -129,6 +132,26 @@ export async function restoreTrashItems(
             .from(bills)
             .where(inArray(bills.id, chunk));
           for (const row of billParents) {
+            parentCustomerIds.add(row.customerId);
+            parentMarketIds.add(row.marketId);
+          }
+        }
+      }
+
+      // Also include parent customers/markets of bills cascade-deleted under selected markets
+      // (a customer may have moved markets before the old market was deleted).
+      if (marketIds.length > 0) {
+        for (const chunk of chunkArray(marketIds)) {
+          const cascadedBillParents = await tx
+            .select({ customerId: bills.customerId, marketId: bills.marketId })
+            .from(bills)
+            .where(
+              and(
+                eq(bills.isSoftDeleted, true),
+                inArray(bills.deletedByParentId, chunk),
+              ),
+            );
+          for (const row of cascadedBillParents) {
             parentCustomerIds.add(row.customerId);
             parentMarketIds.add(row.marketId);
           }
@@ -587,6 +610,13 @@ export async function emptyUniversalTrash(): Promise<
     revalidateAllDashboardPaths();
     return { success: true, count: deletedCount };
   } catch (error) {
+    if (getPgErrorCode(error) === "23503") {
+      return {
+        success: false,
+        message:
+          "Cannot permanently delete a parent item while an active child record still references it.",
+      };
+    }
     console.error("[trash] Failed to empty trash:", error);
     return {
       success: false,

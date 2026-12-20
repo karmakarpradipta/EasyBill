@@ -142,10 +142,11 @@ export function OtpPasswordResetForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
       <Stack gap="4">
-        <Field.Root invalid={!!errors.otp}>
+        <Field.Root required invalid={!!errors.otp}>
           <HStack justify="space-between" w="full" wrap="wrap" gap="2">
             <Field.Label textStyle="md">
               {t.auth.verificationCodeLabel}
+              <Field.RequiredIndicator />
             </Field.Label>
             <Button
               type="button"
@@ -187,8 +188,11 @@ export function OtpPasswordResetForm({
           <Field.ErrorText textStyle="sm">{errors.otp?.message}</Field.ErrorText>
         </Field.Root>
 
-        <Field.Root invalid={!!errors.password}>
-          <Field.Label textStyle="md">{t.auth.newPasswordLabel}</Field.Label>
+        <Field.Root required invalid={!!errors.password}>
+          <Field.Label textStyle="md">
+            {t.auth.newPasswordLabel}
+            <Field.RequiredIndicator />
+          </Field.Label>
           <PasswordInput
             size="lg"
             placeholder={t.auth.newPasswordPlaceholder}
@@ -200,9 +204,10 @@ export function OtpPasswordResetForm({
           </Field.ErrorText>
         </Field.Root>
 
-        <Field.Root invalid={!!errors.confirmPassword}>
+        <Field.Root required invalid={!!errors.confirmPassword}>
           <Field.Label textStyle="md">
             {t.auth.confirmNewPasswordLabel}
+            <Field.RequiredIndicator />
           </Field.Label>
           <PasswordInput
             size="lg"

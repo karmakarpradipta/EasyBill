@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { cacheLife, cacheTag } from "next/cache";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { SimpleGrid, Skeleton, Stack } from "@chakra-ui/react";
 import { db } from "@/db/drizzle";
-import { bills } from "@/db/schema";
+import { bills, productPackUnits, products, units } from "@/db/schema";
+import type { PackUnitRow } from "@/components/product-pack-units-dialog";
+import type { ProductRateRow } from "@/lib/master-lists-query";
 import {
   formatDate,
   getLocalizedName,
@@ -19,9 +21,9 @@ import {
 async function getCachedDashboardOverview(lang: Language) {
   "use cache";
   cacheLife("minutes");
-  cacheTag("dashboard-overview");
+  cacheTag("dashboard-overview", "products", "units");
 
-  const [countsRows, recentBillRows] = await Promise.all([
+  const [countsRows, recentBillRows, productRows] = await Promise.all([
     db
       .select({
         activeBillsCount: sql<number>`(select count(*)::int from "bills" where "is_soft_deleted" = false)`,
@@ -35,7 +37,7 @@ async function getCachedDashboardOverview(lang: Language) {
       .select({
         id: bills.id,
         billNumber: bills.billNumber,
-        billDate: bills.billDate,
+        deliveryDate: bills.deliveryDate,
         customerName: bills.customerName,
         customerNameBn: bills.customerNameBn,
         marketName: bills.marketName,
@@ -44,15 +46,78 @@ async function getCachedDashboardOverview(lang: Language) {
       })
       .from(bills)
       .where(eq(bills.isSoftDeleted, false))
-      .orderBy(desc(bills.billDate), desc(bills.createdAt))
+      .orderBy(desc(bills.deliveryDate), desc(bills.createdAt))
       .limit(5),
+    db
+      .select({
+        id: products.id,
+        name: products.name,
+        nameBn: products.nameBn,
+        baseUnitName: units.name,
+        baseUnitNameBn: units.nameBn,
+        baseUnitSymbol: units.symbol,
+        defaultRate: products.defaultRate,
+      })
+      .from(products)
+      .innerJoin(units, eq(products.baseUnitId, units.id))
+      .where(
+        and(eq(products.isSoftDeleted, false), eq(units.isSoftDeleted, false)),
+      )
+      .orderBy(asc(products.name), asc(products.id)),
   ]);
+
+  const productIds = productRows.map((row) => row.id);
+  const packRows =
+    productIds.length > 0
+      ? await db
+          .select({
+            id: productPackUnits.id,
+            productId: productPackUnits.productId,
+            name: productPackUnits.name,
+            nameBn: productPackUnits.nameBn,
+            quantityInBase: productPackUnits.quantityInBase,
+            rate: productPackUnits.rate,
+          })
+          .from(productPackUnits)
+          .where(
+            and(
+              inArray(productPackUnits.productId, productIds),
+              eq(productPackUnits.isSoftDeleted, false),
+            ),
+          )
+          .orderBy(asc(productPackUnits.name))
+      : [];
+
+  const packsByProduct = new Map<string, PackUnitRow[]>();
+  for (const pack of packRows) {
+    const list = packsByProduct.get(pack.productId) ?? [];
+    list.push({
+      id: pack.id,
+      productId: pack.productId,
+      name: pack.name,
+      nameBn: pack.nameBn ?? null,
+      quantityInBase: pack.quantityInBase,
+      rate: pack.rate,
+    });
+    packsByProduct.set(pack.productId, list);
+  }
+
+  const rateProducts: ProductRateRow[] = productRows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    nameBn: row.nameBn ?? null,
+    baseUnitName: row.baseUnitName,
+    baseUnitNameBn: row.baseUnitNameBn ?? null,
+    baseUnitSymbol: row.baseUnitSymbol ?? null,
+    defaultRate: row.defaultRate,
+    packUnits: packsByProduct.get(row.id) ?? [],
+  }));
 
   const counts = countsRows[0];
   const recentBills: RecentBillRow[] = recentBillRows.map((row) => ({
     id: row.id,
     billNumber: row.billNumber,
-    billDateLabel: formatDate(`${row.billDate}T00:00:00Z`, lang),
+    deliveryDateLabel: formatDate(`${row.deliveryDate}T00:00:00Z`, lang),
     customerName: getLocalizedName(row.customerName, row.customerNameBn, lang),
     marketName: getLocalizedName(row.marketName, row.marketNameBn, lang),
     totalAmount: row.totalAmount,
@@ -65,6 +130,7 @@ async function getCachedDashboardOverview(lang: Language) {
     activeUnitsCount: counts?.activeUnitsCount ?? 0,
     activeMarketsCount: counts?.activeMarketsCount ?? 0,
     recentBills,
+    rateProducts,
   };
 }
 

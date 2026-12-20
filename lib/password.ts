@@ -48,6 +48,7 @@ export function createStrongPasswordSchema(
   return z
     .string()
     .min(8, validation?.passwordMin ?? "Password must be at least 8 characters.")
+    .max(128, "Password must be 128 characters or fewer.")
     .regex(
       /[A-Z]/,
       validation?.passwordUppercase ??

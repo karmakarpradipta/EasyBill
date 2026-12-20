@@ -15,9 +15,11 @@ import {
   Separator,
   Stack,
   Text,
+  VisuallyHidden,
 } from "@chakra-ui/react";
 import {
   Contact,
+  IndianRupee,
   LayoutDashboard,
   MapPin,
   Menu,
@@ -30,7 +32,10 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { signOutUser } from "@/server/users";
 import { useLanguage } from "@/components/language-provider";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { toaster } from "@/components/ui/toaster";
 import { Tooltip } from "@/components/ui/tooltip";
 import { type DashboardUser, UserMenu } from "@/components/user-menu";
 
@@ -72,11 +77,13 @@ function SidebarContent({
   collapsed = false,
   onToggleCollapse,
   onNavigate,
+  onRequestSignOut,
 }: {
   user: DashboardUser;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
+  onRequestSignOut?: () => void;
 }) {
   const pathname = usePathname();
   const { t } = useLanguage();
@@ -91,6 +98,7 @@ function SidebarContent({
     { label: t.nav.bills, href: "/dashboard/bills", icon: ReceiptText },
     { label: t.nav.customers, href: "/dashboard/customers", icon: Contact },
     { label: t.nav.products, href: "/dashboard/products", icon: Package },
+    { label: t.nav.dailyRates, href: "/dashboard/rates", icon: IndianRupee },
     { label: t.nav.units, href: "/dashboard/units", icon: Scale },
     { label: t.nav.markets, href: "/dashboard/markets", icon: MapPin },
     { label: t.nav.users, href: "/dashboard/users", icon: Users },
@@ -183,7 +191,10 @@ function SidebarContent({
                 aria-label={collapsed ? label : undefined}
                 onClick={onNavigate}
               >
-                <NextLink href={href}>
+                <NextLink
+                  href={href}
+                  aria-current={isActive ? "page" : undefined}
+                >
                   <Icon size={18} />
                   {!collapsed && label}
                 </NextLink>
@@ -197,6 +208,7 @@ function SidebarContent({
         <UserMenu
           user={user}
           onNavigate={onNavigate}
+          onRequestSignOut={onRequestSignOut}
           placement={collapsed ? "right-end" : "top-start"}
           showDetails={!collapsed}
         />
@@ -213,12 +225,43 @@ export function DashboardShell({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [isSignOutConfirmOpen, setIsSignOutConfirmOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const collapsed = useSyncExternalStore(
     subscribeSidebarState,
     getSidebarSnapshot,
     getSidebarServerSnapshot,
   );
   const { t } = useLanguage();
+
+  async function handleConfirmSignOut() {
+    setIsSigningOut(true);
+    try {
+      const result = await signOutUser();
+      if (!result.success) {
+        toaster.create({
+          title: t.userMenu.signOutFailedTitle,
+          description: result.message || t.userMenu.signOutFailedDefault,
+          type: "error",
+        });
+        return;
+      }
+      toaster.create({
+        title: t.userMenu.signedOutToast,
+        type: "success",
+      });
+      setIsSignOutConfirmOpen(false);
+      window.location.replace("/login");
+    } catch {
+      toaster.create({
+        title: t.userMenu.signOutFailedTitle,
+        description: t.userMenu.signOutFailedDefault,
+        type: "error",
+      });
+    } finally {
+      setIsSigningOut(false);
+    }
+  }
 
   function toggleSidebar() {
     try {
@@ -249,6 +292,7 @@ export function DashboardShell({
           user={user}
           collapsed={collapsed}
           onToggleCollapse={toggleSidebar}
+          onRequestSignOut={() => setIsSignOutConfirmOpen(true)}
         />
       </Box>
 
@@ -272,19 +316,21 @@ export function DashboardShell({
             placement="start"
           >
             <Tooltip content={t.nav.openMenu}>
-              <Drawer.Trigger asChild>
-                <IconButton
-                  aria-label={t.nav.openMenu}
-                  variant="ghost"
-                  size="sm"
-                  color="inherit"
-                  _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
-                  _expanded={{ bg: SIDEBAR_COLORS.hoverBg }}
-                  _active={{ bg: SIDEBAR_COLORS.hoverBg }}
-                >
-                  <Menu size={18} />
-                </IconButton>
-              </Drawer.Trigger>
+              <Box as="span" display="inline-flex">
+                <Drawer.Trigger asChild>
+                  <IconButton
+                    aria-label={t.nav.openMenu}
+                    variant="ghost"
+                    size="sm"
+                    color="inherit"
+                    _hover={{ bg: SIDEBAR_COLORS.hoverBg }}
+                    _expanded={{ bg: SIDEBAR_COLORS.hoverBg }}
+                    _active={{ bg: SIDEBAR_COLORS.hoverBg }}
+                  >
+                    <Menu size={18} />
+                  </IconButton>
+                </Drawer.Trigger>
+              </Box>
             </Tooltip>
             <Portal>
               <Drawer.Backdrop />
@@ -294,6 +340,9 @@ export function DashboardShell({
                   bg={SIDEBAR_COLORS.bg}
                   color={SIDEBAR_COLORS.color}
                 >
+                  <VisuallyHidden>
+                    <Drawer.Title>{t.common.appName}</Drawer.Title>
+                  </VisuallyHidden>
                   <Tooltip content={t.common.close}>
                     <Drawer.CloseTrigger asChild>
                       <CloseButton
@@ -307,6 +356,7 @@ export function DashboardShell({
                     <SidebarContent
                       user={user}
                       onNavigate={() => setOpen(false)}
+                      onRequestSignOut={() => setIsSignOutConfirmOpen(true)}
                     />
                   </Drawer.Body>
                 </Drawer.Content>
@@ -317,8 +367,24 @@ export function DashboardShell({
             {t.common.appName}
           </Text>
         </HStack>
-        <UserMenu user={user} placement="bottom-end" showDetails={false} />
+        <UserMenu
+          user={user}
+          placement="bottom-end"
+          showDetails={false}
+          onRequestSignOut={() => setIsSignOutConfirmOpen(true)}
+        />
       </Flex>
+
+      <ConfirmDialog
+        open={isSignOutConfirmOpen}
+        onOpenChange={setIsSignOutConfirmOpen}
+        title={t.userMenu.signOutModalTitle}
+        description={t.userMenu.signOutConfirmText}
+        cancelLabel={t.common.cancel}
+        confirmLabel={isSigningOut ? t.userMenu.signingOut : t.userMenu.signOut}
+        loading={isSigningOut}
+        onConfirm={handleConfirmSignOut}
+      />
 
       <Box
         as="main"

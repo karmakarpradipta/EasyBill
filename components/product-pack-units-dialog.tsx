@@ -181,66 +181,84 @@ export function ProductPackUnitsPanel({
   async function onSubmit(values: PackFormValues) {
     setFormError(null);
     onBusyChange?.(true);
+    try {
+      const result = editingPack
+        ? await updatePackUnit({
+            id: editingPack.id,
+            productId: product.id,
+            ...values,
+          })
+        : await createPackUnit({
+            productId: product.id,
+            ...values,
+          });
 
-    const result = editingPack
-      ? await updatePackUnit({
-          id: editingPack.id,
-          productId: product.id,
-          ...values,
-        })
-      : await createPackUnit({
-          productId: product.id,
-          ...values,
+      if (!result.success) {
+        setFormError(result.message);
+        toaster.create({
+          title: t.products.packSaveFailedTitle,
+          description: result.message,
+          type: "error",
         });
+        return;
+      }
 
-    onBusyChange?.(false);
-
-    if (!result.success) {
-      setFormError(result.message);
+      toaster.create({
+        title: editingPack
+          ? t.products.packUpdatedToast
+          : t.products.packCreatedToast,
+        type: "success",
+      });
+      resetToCreateMode();
+      router.refresh();
+    } catch {
+      const message = t.common.errorDescription;
+      setFormError(message);
       toaster.create({
         title: t.products.packSaveFailedTitle,
-        description: result.message,
+        description: message,
         type: "error",
       });
-      return;
+    } finally {
+      onBusyChange?.(false);
     }
-
-    toaster.create({
-      title: editingPack
-        ? t.products.packUpdatedToast
-        : t.products.packCreatedToast,
-      type: "success",
-    });
-    resetToCreateMode();
-    router.refresh();
   }
 
   async function handleConfirmDeletePack() {
     if (!packToDelete) return;
     setIsDeleting(true);
     onBusyChange?.(true);
-    const result = await deletePackUnit(packToDelete.id);
-    setIsDeleting(false);
-    onBusyChange?.(false);
+    try {
+      const result = await deletePackUnit(packToDelete.id);
 
-    if (!result.success) {
+      if (!result.success) {
+        toaster.create({
+          title: t.products.packDeleteFailedTitle,
+          description: result.message,
+          type: "error",
+        });
+        return;
+      }
+
+      toaster.create({
+        title: t.products.packDeletedToast,
+        type: "success",
+      });
+      if (editingPack?.id === packToDelete.id) {
+        resetToCreateMode();
+      }
+      setPackToDelete(null);
+      router.refresh();
+    } catch {
       toaster.create({
         title: t.products.packDeleteFailedTitle,
-        description: result.message,
+        description: t.common.errorDescription,
         type: "error",
       });
-      return;
+    } finally {
+      setIsDeleting(false);
+      onBusyChange?.(false);
     }
-
-    toaster.create({
-      title: t.products.packDeletedToast,
-      type: "success",
-    });
-    if (editingPack?.id === packToDelete.id) {
-      resetToCreateMode();
-    }
-    setPackToDelete(null);
-    router.refresh();
   }
 
   const unitLabel =
@@ -405,9 +423,10 @@ export function ProductPackUnitsPanel({
               </HStack>
 
               <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
-                <Field.Root invalid={!!errors.name}>
+                <Field.Root required invalid={!!errors.name}>
                   <Field.Label textStyle="sm">
                     {t.products.packNameLabel}
+                    <Field.RequiredIndicator />
                   </Field.Label>
                   <Input
                     size="lg"
@@ -430,9 +449,6 @@ export function ProductPackUnitsPanel({
                     placeholder={t.common.nameBnPlaceholder}
                     {...register("nameBn")}
                   />
-                  <Field.HelperText textStyle="xs">
-                    {t.common.nameBnHelper}
-                  </Field.HelperText>
                   <Field.ErrorText textStyle="sm">
                     {errors.nameBn?.message}
                   </Field.ErrorText>
@@ -440,11 +456,12 @@ export function ProductPackUnitsPanel({
               </SimpleGrid>
 
               <SimpleGrid columns={{ base: 1, sm: 2 }} gap="4">
-                <Field.Root invalid={!!errors.quantityInBase}>
+                <Field.Root required invalid={!!errors.quantityInBase}>
                   <Field.Label textStyle="sm">
                     {formatMessage(t.products.packQtyLabel, {
                       unit: unitLabel,
                     })}
+                    <Field.RequiredIndicator />
                   </Field.Label>
                   <Input
                     size="lg"
@@ -475,9 +492,10 @@ export function ProductPackUnitsPanel({
                   </Field.ErrorText>
                 </Field.Root>
 
-                <Field.Root invalid={!!errors.rate}>
+                <Field.Root required invalid={!!errors.rate}>
                   <Field.Label textStyle="sm">
                     {t.products.packRateLabel}
+                    <Field.RequiredIndicator />
                   </Field.Label>
                   <Input
                     size="lg"

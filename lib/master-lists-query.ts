@@ -52,6 +52,7 @@ export interface CustomerRow {
   phone: string | null;
   email: string | null;
   address: string | null;
+  addressBn: string | null;
   isInUse: boolean;
   activeBillCount: number;
 }
@@ -67,6 +68,17 @@ export interface UnitOption {
 export interface ProductRow extends ProductWithPacks {
   baseUnitId: string;
   isInUse: boolean;
+}
+
+export interface ProductRateRow {
+  id: string;
+  name: string;
+  nameBn: string | null;
+  baseUnitName: string;
+  baseUnitNameBn: string | null;
+  baseUnitSymbol: string | null;
+  defaultRate: string;
+  packUnits: PackUnitRow[];
 }
 
 export interface ProductDetail extends ProductRow {
@@ -200,6 +212,7 @@ export async function queryCustomersPage(input: {
       phone: customers.phone,
       email: customers.email,
       address: customers.address,
+      addressBn: customers.addressBn,
       activeBillCount: sql<number>`(select count(*)::int from "bills" b where b."customer_id" = "customers"."id" and b."is_soft_deleted" = false)`,
     })
     .from(customers)
@@ -228,6 +241,7 @@ export async function queryCustomersPage(input: {
       phone: row.phone ?? null,
       email: row.email ?? null,
       address: row.address ?? null,
+      addressBn: row.addressBn ?? null,
       isInUse: Number(row.activeBillCount ?? 0) > 0,
       activeBillCount: Number(row.activeBillCount ?? 0),
     })),
@@ -364,6 +378,110 @@ export async function queryProductsPage(input: {
       baseUnitAllowDecimal: row.baseUnitAllowDecimal,
       defaultRate: row.defaultRate,
       isInUse: false,
+      packUnits: packsByProduct.get(row.id) ?? [],
+    })),
+    nextCursor,
+    hasMore,
+  };
+}
+
+export async function queryProductRatesPage(input: {
+  q: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<InfinitePageResult<ProductRateRow>> {
+  const limit = clampLimit(input.limit);
+  const parsedCursor = decodeCursorPayload(input.cursor, nameCursorSchema);
+
+  const filters: SQL[] = [
+    eq(products.isSoftDeleted, false),
+    eq(units.isSoftDeleted, false),
+  ];
+  const searchClause = buildTokenSearchClause(input.q, [
+    products.name,
+    products.nameBn,
+    units.name,
+    units.nameBn,
+    units.symbol,
+  ]);
+  if (searchClause) filters.push(searchClause);
+  const cursorClause = buildNameCursorClause(
+    products.name,
+    products.id,
+    parsedCursor,
+  );
+  if (cursorClause) filters.push(cursorClause);
+
+  const rows = await db
+    .select({
+      id: products.id,
+      name: products.name,
+      nameBn: products.nameBn,
+      baseUnitName: units.name,
+      baseUnitNameBn: units.nameBn,
+      baseUnitSymbol: units.symbol,
+      defaultRate: products.defaultRate,
+    })
+    .from(products)
+    .innerJoin(units, eq(products.baseUnitId, units.id))
+    .where(and(...filters))
+    .orderBy(asc(products.name), asc(products.id))
+    .limit(limit + 1);
+
+  const { pageRows, nextCursor, hasMore } = sliceCursorPage(
+    rows,
+    limit,
+    (last) => ({
+      name: last.name,
+      id: last.id,
+    }),
+  );
+
+  const productIds = pageRows.map((row) => row.id);
+  const packRows =
+    productIds.length > 0
+      ? await db
+          .select({
+            id: productPackUnits.id,
+            productId: productPackUnits.productId,
+            name: productPackUnits.name,
+            nameBn: productPackUnits.nameBn,
+            quantityInBase: productPackUnits.quantityInBase,
+            rate: productPackUnits.rate,
+          })
+          .from(productPackUnits)
+          .where(
+            and(
+              inArray(productPackUnits.productId, productIds),
+              eq(productPackUnits.isSoftDeleted, false),
+            ),
+          )
+          .orderBy(asc(productPackUnits.name))
+      : [];
+
+  const packsByProduct = new Map<string, PackUnitRow[]>();
+  for (const pack of packRows) {
+    const list = packsByProduct.get(pack.productId) ?? [];
+    list.push({
+      id: pack.id,
+      productId: pack.productId,
+      name: pack.name,
+      nameBn: pack.nameBn ?? null,
+      quantityInBase: pack.quantityInBase,
+      rate: pack.rate,
+    });
+    packsByProduct.set(pack.productId, list);
+  }
+
+  return {
+    items: pageRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      nameBn: row.nameBn ?? null,
+      baseUnitName: row.baseUnitName,
+      baseUnitNameBn: row.baseUnitNameBn ?? null,
+      baseUnitSymbol: row.baseUnitSymbol ?? null,
+      defaultRate: row.defaultRate,
       packUnits: packsByProduct.get(row.id) ?? [],
     })),
     nextCursor,
